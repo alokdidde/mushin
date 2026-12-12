@@ -288,6 +288,8 @@ decision = planner.decide(decision_id, role, request)
 
 `load_pretrained` takes a Hub repo id or a local folder with `mushin_config.json` and `model.safetensors`, and builds the Qwen3.5-0.8B base from its own Hub repo. `python -m mushin.eval.closed_loop` shows a complete uzumaki wiring.
 
+`MushinPlanner` sends the model no earlier steps of the episode by default. The model was trained to see its last four choices without their outcomes, and in uzumaki's memory grid (eight bodies, four kinds of fault) showing them changed no result. `history_steps=4` (or `--history-steps 4` on the closed-loop benchmark) sends them again; the closed-loop numbers above were measured with them.
+
 ## Datasets
 
 | Dataset | Decisions | Episodes | Use |

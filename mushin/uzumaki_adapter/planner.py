@@ -1,8 +1,10 @@
 """``MushinPlanner``: an uzumaki ``DecisionSource`` backed by a Mushin checkpoint.
 
-For each decision it builds the same view the training records hold (task card, observation
-fields, the last four steps with their tool results, scene and wrist frames, the offered skills
-and abstain), runs one pass and returns a decision of the rule selector's shape. It abstains when
+For each decision it builds the view the training records hold (task card, observation fields,
+scene and wrist frames, the offered skills and abstain) with the recent-steps field left empty,
+runs one pass and returns a decision of the rule selector's shape. Earlier choices are not sent
+by default: the model sees them without their outcomes, and in uzumaki's memory grid they
+changed no result. ``history_steps`` (up to four, as in training) sends them again. It abstains when
 abstain is the top option or the top option's probability is below ``min_confidence``; numbers
 are set to the centre of the most likely bin and enums to the most likely value. The driver still
 validates every decision and the independent evaluator decides success.
@@ -36,10 +38,12 @@ def number_value(logits: torch.Tensor, spec: Mapping[str, Any]) -> float:
 class MushinPlanner:
     def __init__(self, model: MushinModel, snapshot: Any, card: Any, protocol: str,
                  executable: frozenset[str], frames: Any = None,
-                 min_confidence: float = 0.0) -> None:
+                 min_confidence: float = 0.0, history_steps: int = 0) -> None:
         self.model, self.snapshot, self.card = model.eval(), snapshot, card
         self.protocol, self.executable, self.frames = protocol, executable, frames
         self.min_confidence = min_confidence
+        #: How many earlier steps of the episode the model is shown (0: none).
+        self.history_steps = history_steps
         self.history: list[dict[str, Any]] = []
         self.last: dict[str, Any] | None = None
 
@@ -62,7 +66,7 @@ class MushinPlanner:
             "protocol": self.protocol,
             "task": {"protocol": self.protocol, "goal": self.card.goal},
             "observation": {k: request["observation"].get(k) for k in fields},
-            "history": self.history[-4:],
+            "history": self.history[-self.history_steps:] if self.history_steps > 0 else [],
             "options": [
                 {"option_id": option_id(e["skill_id"], e["skill_version"]), "kind": "skill",
                  "skill_id": e["skill_id"], "skill_version": e["skill_version"],
