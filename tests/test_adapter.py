@@ -35,4 +35,8 @@ def test_planner_runs_an_episode(body_name):
                           planner_id="mushin", rig=rig, protocol=body.protocol)
     frames.close()
     assert run.verdict is not None and planner.history
+    request = {"observation": {}, "eligible": []}
+    assert planner.view(request)[0]["history"] == []  # earlier choices are not sent by default
+    planner.history_steps = 4
+    assert planner.view(request)[0]["history"] == planner.history[-4:]
     assert run.report.status != "failed" or run.verdict.get("primary") != "invalid_decision"

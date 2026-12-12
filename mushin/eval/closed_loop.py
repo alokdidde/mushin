@@ -6,8 +6,8 @@ selector.
 
 Each episode runs on a fresh training-only seed ``mushin-train-<family>-<body>-<index>`` with the
 same random faults the data generator samples, once with the rule selector (uzumaki's teacher) and
-once with ``MushinPlanner``; uzumaki's independent evaluator decides success. The model sees the
-tool results of its previous decision, as the training records do. One JSON line per episode goes
+once with ``MushinPlanner``; uzumaki's independent evaluator decides success. The model is shown
+no earlier steps unless ``--history-steps`` says so. One JSON line per episode goes
 to ``episodes.jsonl`` as it finishes, and ``summary.json`` has success rate, verdicts, decisions,
 abstains and decision latency per body and planner.
 """
@@ -125,6 +125,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--bodies", default=",".join(B.BODIES))
     parser.add_argument("--family", default="bench")
     parser.add_argument("--min-confidence", type=float, default=0.0)
+    parser.add_argument("--history-steps", type=int, default=0,
+                        help="earlier steps of the episode shown to the model (default none)")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--uzumaki", type=Path, default=None)
     options = parser.parse_args(argv)
@@ -153,7 +155,7 @@ def main(argv: list[str] | None = None) -> int:
             frames = Frames(rig.camera, body.wrist_camera, getattr(rig, "site", None), None)
             planner = MushinPlanner(model, B.snapshot(body.name, root), B.task_card(body),
                                     body.protocol, B.executable_skills(), frames,
-                                    options.min_confidence)
+                                    options.min_confidence, options.history_steps)
             mushin = run_one(body, case, planner, root, frames)
             frames.close()
             row = {"seed": seed, "body": body.name, "faults": faults, "rule": rule,
