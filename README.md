@@ -381,7 +381,7 @@ Mushin is inspired by TypeSafe AI's [Jev and System One models](https://typesafe
 ```bibtex
 @misc{mushin2026,
   title  = {Mushin: a compact System-1 decision model for robot skill selection},
-  author = {{Mushin contributors}},
+  author = {Didde, Alok},
   year   = {2026},
   url    = {https://github.com/alokdidde/mushin}
 }
