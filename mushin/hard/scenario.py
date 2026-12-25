@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import os
 import random
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -142,6 +143,10 @@ def install() -> None:
     from uzumaki.fixture_env import TOOL_MS
     from uzumaki.sim.world import SimWorld
 
+    from mushin.hard import speed
+
+    speed.install()
+
     init, observe, pick, place = SimWorld.__init__, SimWorld.observe, SimWorld.pick, SimWorld.place
 
     def wrapped_init(self: Any, *args: Any, **kwargs: Any) -> None:
@@ -196,6 +201,13 @@ def install() -> None:
     SimWorld.pick = wrapped_pick  # type: ignore[method-assign]
     SimWorld.place = wrapped_place  # type: ignore[method-assign]
     _INSTALLED = True
+
+
+def single_thread_blas() -> None:
+    """One BLAS thread per process (workers inherit it): the matrices are at most 7x7, and
+    threads only make parallel workers fight over the cores. Call before starting a pool."""
+    for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
+        os.environ.setdefault(name, "1")
 
 
 def oracle_parameters(skill_id: str, observation: dict[str, Any], case: Any,

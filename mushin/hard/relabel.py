@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from mushin.data import bodies as B
+from mushin.hard.scenario import single_thread_blas
 
 
 def relabel_episode(job: tuple[str, list[dict[str, Any]], float, str]) -> list[dict[str, Any]]:
@@ -133,6 +134,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--uzumaki", type=Path, default=None)
     options = parser.parse_args(argv)
     root = str(B.use_uzumaki(options.uzumaki))
+    single_thread_blas()
     episodes: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for path in options.records:
         for line in path.read_text().splitlines():

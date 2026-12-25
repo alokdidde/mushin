@@ -6,9 +6,9 @@
 Each candidate scene gets a fresh seed ``mushin-train-hardtest-<body>-<index>`` and one fault
 family (``FAMILIES``). An exploration episode (the rule selector, epsilon-random) is run on it with
 camera frames, and every decision on its path is labelled with ``mushin.hard.labeller`` (cf-v2).
-A scene is kept when some decision has a spread of at least ``--min-spread`` in expected utility
-between its best and worst option, i.e. when choosing matters. Scenes where no skill works at any
-decision (abstaining is right) are kept up to ``--abstain-share`` of the kept set.
+A scene is kept when choosing matters on its path (``useful``), whichever planner does well there.
+Scenes where no skill works at any decision (abstaining is right) are kept up to
+``--abstain-share`` of the kept set.
 
 The family seeds must never be used for training: ``mushin.data.generate`` refuses the
 ``hardtest`` family. Writes ``candidates.jsonl`` (every candidate, as it finishes),
@@ -28,8 +28,11 @@ from pathlib import Path
 from typing import Any
 
 from mushin.data import bodies as B
+from mushin.hard.scenario import single_thread_blas
 
 FAMILY = "hardtest"
+#: Chance of an exploratory choice on a scene's labelled path.
+EPSILON = 0.15
 ARM_BODIES = ("so101", "panda", "spot", "g1", "go1")
 #: Fault family -> sampling weight.
 FAMILIES = {
@@ -161,19 +164,17 @@ def build_scene(job: tuple[str, int, float, str, bool, str]) -> dict[str, Any]:
 
 
 def useful(scene: dict[str, Any], min_spread: float) -> str | None:
-    """``choice`` when choosing matters somewhere on the scene's path: the rule selector's own
-    decision (its skill and parameters) has a regret of at least ``min_spread``, two skill
-    options differ that much in expected utility, or one enum value works where another fails.
-    ``abstain`` when no skill works at any decision; ``None`` when every choice is about as good.
-    """
+    """``choice`` when choosing matters somewhere on the scene's path: two skill options differ
+    by ``min_spread`` in expected utility, one enum value works where another fails, or the
+    reported size is wrong (so the grasp height has to be chosen). ``abstain`` when no skill works
+    at any decision; ``None`` when every choice is about as good. No planner's result is used, so
+    the selection favours neither the rule selector nor a model."""
     labels = [d["labels"] for d in scene["decisions"]]
     skill_eu = [[v for o, v in lab["expected_utility"].items() if o != "abstain"]
                 for lab in labels]
     if all(not eu or max(eu) <= 0.0 for eu in skill_eu):
         return "abstain"
-    if scene["rule_primary"] != "completed" and max(skill_eu[0], default=0.0) >= min_spread:
-        return "choice"  # the rule selector fails a scene that a better first choice solves
-    if any(lab["scored"]["rule"]["regret"] >= min_spread for lab in labels):
+    if scene["spec"]["reported_size_m"] is not None:
         return "choice"
     if any(len(eu) > 1 and max(eu) - min(eu) >= min_spread for eu in skill_eu):
         return "choice"
@@ -189,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--scenes", type=int, required=True, help="candidate scenes")
     parser.add_argument("--start", type=int, default=0)
     parser.add_argument("--bodies", default=",".join(ARM_BODIES))
-    parser.add_argument("--epsilon", type=float, default=0.15)
+    parser.add_argument("--epsilon", type=float, default=EPSILON)
     parser.add_argument("--min-spread", type=float, default=0.4)
     parser.add_argument("--abstain-share", type=float, default=0.2)
     parser.add_argument("--workers", type=int, default=max(1, multiprocessing.cpu_count()))
@@ -197,6 +198,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--uzumaki", type=Path, default=None)
     options = parser.parse_args(argv)
     root = str(B.use_uzumaki(options.uzumaki))
+    single_thread_blas()
     names = [n for n in options.bodies.split(",") if n]
     if set(names) - set(ARM_BODIES):
         parser.error(f"hard scenes cover the pick-place arms only: {ARM_BODIES}")
