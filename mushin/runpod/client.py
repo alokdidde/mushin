@@ -63,6 +63,9 @@ def graphql_pod(spec: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         flavor, vcpus = spec["cpuFlavorIds"][0], spec["vcpuCount"]
         ram = vcpus * (2 if flavor.endswith("c") else 4)
         pod["instanceId"] = f"{flavor}-{vcpus}-{ram}"
+        # CPU pods have no separate volume here: /workspace lives on the container disk.
+        pod["containerDiskInGb"] += pod.pop("volumeInGb")
+        del pod["volumeMountPath"]
         return ("mutation Start($input: deployCpuPodInput!) { deployCpuPod(input: $input) "
                 "{ id desiredStatus } }", {"input": pod})
     pod.update(gpuCount=spec["gpuCount"], gpuTypeId=spec["gpuTypeIds"][0])

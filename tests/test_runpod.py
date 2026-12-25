@@ -141,3 +141,4 @@ def test_cpu_pod_as_graphql():
     query, variables = graphql_pod(launch.pod_spec(stage, pick, "abc"))
     assert "deployCpuPod" in query
     assert variables["input"]["instanceId"].startswith(f"{pick.offer.flavor or 'cpu3c'}-32-")
+    assert not {"volumeInGb", "volumeMountPath"} & set(variables["input"])
