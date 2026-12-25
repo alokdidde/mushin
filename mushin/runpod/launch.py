@@ -26,7 +26,7 @@ from typing import Any
 import yaml
 
 from mushin.runpod.catalog import Offer, Ranked, rank
-from mushin.runpod.client import RunPodClient
+from mushin.runpod.client import NoMachine, RunPodClient
 
 REPO = Path(__file__).resolve().parents[2]
 POLL_S = 60
@@ -170,7 +170,16 @@ def main(argv: list[str] | None = None) -> int:
         return 3
     client = client or RunPodClient()
     commit = git_commit()
-    pod = client.create_pod(pod_spec(stage, pick, commit))
+    pod = None
+    for pick in (r for r in ranked if r.cap <= options.approve_cap):
+        try:
+            pod = client.create_pod(pod_spec(stage, pick, commit))
+            break
+        except NoMachine:
+            print(f"{pick.offer.gpu} ({pick.offer.cloud}) is gone; trying the next machine")
+    if pod is None:
+        print("every machine within the approved cap is gone", file=sys.stderr)
+        return 2
     pod_id = pod["id"]
     report_path = REPO / "runs" / "launch" / f"{stage['name']}-{int(time.time())}.json"
     report_path.parent.mkdir(parents=True, exist_ok=True)

@@ -48,6 +48,10 @@ class RunPodError(RuntimeError):
     pass
 
 
+class NoMachine(RunPodError):
+    """The offer was gone by the time the pod was requested; nothing was started."""
+
+
 def graphql_pod(spec: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     """A REST pod spec (``launch.pod_spec``) as a GraphQL mutation and its variables."""
     pod = {
@@ -147,7 +151,9 @@ class RunPodClient:
     def _graphql(self, query: str, variables: dict[str, Any]) -> Any:
         reply = self._request("POST", GRAPHQL, {"query": query, "variables": variables})
         if reply.get("errors"):
-            raise RunPodError(f"GraphQL: {[e.get('message') for e in reply['errors']]}")
+            messages = [str(e.get("message")) for e in reply["errors"]]
+            gone = any("no longer any instances available" in m for m in messages)
+            raise (NoMachine if gone else RunPodError)(f"GraphQL: {messages}")
         return next(iter(reply["data"].values()))
 
     def create_pod(self, spec: dict[str, Any]) -> dict[str, Any]:
@@ -156,7 +162,7 @@ class RunPodClient:
         query, variables = graphql_pod(spec)
         pod = self._graphql(query, variables)
         if not pod:
-            raise RunPodError("no machine is free for this pod right now")
+            raise NoMachine("no machine is free for this pod right now")
         return pod
 
     def get_pod(self, pod_id: str) -> dict[str, Any]:

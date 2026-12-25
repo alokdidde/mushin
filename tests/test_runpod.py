@@ -142,3 +142,25 @@ def test_cpu_pod_as_graphql():
     assert "deployCpuPod" in query
     assert variables["input"]["instanceId"].startswith(f"{pick.offer.flavor or 'cpu3c'}-32-")
     assert not {"volumeInGb", "volumeMountPath"} & set(variables["input"])
+
+
+def test_launch_moves_on_when_a_machine_is_gone(monkeypatch, tmp_path):
+    from mushin.runpod.client import NoMachine
+
+    asked = []
+
+    class Client:
+        def create_pod(self, spec):
+            asked.append(spec["gpuTypeIds"][0])
+            if len(asked) == 1:
+                raise NoMachine("gone")
+            return {"id": "p2"}
+
+    monkeypatch.setattr(launch, "RunPodClient", Client)
+    monkeypatch.setattr(launch, "REPO", tmp_path)
+    monkeypatch.setattr(launch, "git_commit", lambda: "abc")
+    watched = []
+    monkeypatch.setattr(launch, "watch", lambda client, pod, *rest: watched.append(pod))
+    stage = ROOT / "configs" / "stages" / "sft_lora.yaml"
+    assert launch.main([str(stage), "--offers", str(OFFERS), "--approve-cap", "50"]) == 0
+    assert len(asked) == 2 and watched == ["p2"]
