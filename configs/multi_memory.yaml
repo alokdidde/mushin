@@ -1,0 +1,22 @@
+# Test 2 of the v0.2 plan: can Mushin learn 100 twin pairs (200 first decisions) that only the
+# pictures tell apart? Passes at >= 95% with real frames and <= 55% with blank ones.
+stage: lora
+init: runs/qwen35_08b_warmup/checkpoint.pt
+backbone: {kind: vlm, name: Qwen/Qwen3.5-0.8B, dtype: bfloat16, attn_implementation: sdpa}
+head_width: 256
+lora: {rank: 16, alpha: 32, dropout: 0.0}
+data: {dir: data/multi, train_splits: null, eval_splits: train, frames: true, with_results: true}
+train:
+  device: auto
+  epochs: 60
+  batch_size: 8
+  grad_accum: 1
+  lr: 2.0e-4
+  head_lr: 5.0e-4
+  weight_decay: 0.0
+  warmup_steps: 50
+  log_every: 25
+  workers: 8
+  seed: 0
+loss: {choice: 1.0, brier: 0.1, success: 0.5, params: 2.0}
+out: runs/multi_memory

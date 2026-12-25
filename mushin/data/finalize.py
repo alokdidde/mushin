@@ -46,7 +46,8 @@ def write_sorted(source: Path, target: Path) -> tuple[int, str]:
     return len(keyed), digest.hexdigest()
 
 
-def write_shard(out: Path, index: int, records: list[dict[str, Any]]) -> None:
+def write_shard(out: Path, index: int, records: list[dict[str, Any]],
+                tries: list[dict[str, Any]] | None = None) -> None:
     """``shards/sNNNNN/``: the records and a tar of their frames, then a ``DONE`` marker that
     tells ``scripts/pod_job.sh`` the shard is ready to upload. Shards keep the Hub's per-folder
     file count small (it caps a folder at 10k files)."""
@@ -55,6 +56,10 @@ def write_shard(out: Path, index: int, records: list[dict[str, Any]]) -> None:
     with (folder / "records.jsonl").open("w") as handle:
         for record in records:
             handle.write(json.dumps(record, sort_keys=True) + "\n")
+    if tries is not None:
+        with (folder / "tries.jsonl").open("w") as handle:
+            for row in tries:
+                handle.write(json.dumps(row, sort_keys=True) + "\n")
     with tarfile.open(folder / "images.tar", "w") as tar:
         for record in records:
             for path in record["frames"].values():

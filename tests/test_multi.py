@@ -74,7 +74,7 @@ def test_first_text_is_identical_for_both_twins():
 def built(tmp_path_factory):
     out = tmp_path_factory.mktemp("multi")
     (out / "images").mkdir()
-    return out, build.build_pair(("so101", "multi", 700, 0.3, str(out), False, ROOT))
+    return out, build.build_pair(("so101", "multi", 700, 0.3, str(out), False, ROOT, False))
 
 
 def test_a_built_pair_replays_exactly_and_hides_the_truth(built):
@@ -88,6 +88,22 @@ def test_a_built_pair_replays_exactly_and_hides_the_truth(built):
         text = json.dumps(record["observation"])
         assert "obs-" not in text and "size" not in text and "z_m" not in text
         assert not any(c in text for c in S.COLOURS)
+
+
+def test_labels_do_not_know_trouble_nobody_has_seen_yet():
+    _, (a, _), _ = twins(f"{PREFIX}multi-so101-3")
+    import dataclasses
+
+    a = dataclasses.replace(a, failing_approaches=("vertical",),
+                            disturbance={"name": "taken", "index": 0, "at_observe": 2},
+                            things=[dataclasses.replace(t, slip=0.2) for t in a.things])
+    before = build.NOTHING_KNOWN.scene(a)
+    assert before.failing_approaches == () and before.disturbance == {"name": None}
+    assert {t.slip for t in before.things} == {1.0}
+    after = build.Known(picks=2, place_failed=True, event_seen=True, touched=True)
+    assert after.scene(a).spec() == a.spec()
+    # A grip that never holds: unknown after one miss, plain to see after two.
+    assert [build.Known(n, False, True, True).misgrasps(1000) for n in (0, 1, 2)] == [0, 1, 1000]
 
 
 def fake(twin, choice, named, readable=True):

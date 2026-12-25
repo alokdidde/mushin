@@ -1,0 +1,22 @@
+# Memory test (test 2 of the v0.2 plan): train on 100 twin pairs, then score the same pairs with
+# real, blank and swapped frames (mushin.multi.pairs). See configs/multi_memory.yaml.
+name: multi-memory
+image: runpod/base:1.0.2-cuda1281-ubuntu2404
+extras: train,gpu
+allow_spot: false
+resources: {min_gpu_gb: 24, min_vcpus: 8, est_hours_per_unit: 0.4}   # unit: 200 decisions x 60 epochs
+work_units: 1
+command: >-
+  hf download alokdidde/mushin-runs --include "sft-warmup/*" --local-dir runs_in &&
+  mkdir -p runs/qwen35_08b_warmup &&
+  cp runs_in/sft-warmup/qwen35_08b_warmup/checkpoint.pt runs/qwen35_08b_warmup/ &&
+  python -m mushin.train.sft --config configs/multi_memory.yaml &&
+  rm -r runs/qwen35_08b_warmup &&
+  python -m mushin.multi.pairs score --checkpoint runs/multi_memory/checkpoint.pt --data data/multi --out runs/multi_memory/pairs.json
+out_dir: runs
+max_hours: 1.5
+disk_gb: 40
+budget_usd: 1
+secrets: [HF_TOKEN]
+env: {MUSHIN_DATA_REPO: alokdidde/mushin-multi-memory, MUSHIN_DATA_DIR: data/multi,
+      MUSHIN_OUT_REPO: alokdidde/mushin-runs, MUSHIN_OUT_PREFIX: multi-memory}

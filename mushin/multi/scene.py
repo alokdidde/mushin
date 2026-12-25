@@ -698,6 +698,8 @@ class InformedMulti:
 
     def __init__(self, scene: MultiScene) -> None:
         self.scene = scene
+        #: Whether it knows which place approaches fail (only once one has).
+        self.knows_blocked = True
 
     def decide(self, decision_id: str, role: str, request: dict[str, Any]) -> dict[str, Any]:
         from mushin.data.explore import as_decision
@@ -712,4 +714,7 @@ class InformedMulti:
             skill = "pick-and-place-object"
         if skill not in entries:
             return as_decision(None, {}, None)
-        return as_decision(entries[skill], parameters_for(skill, self.scene), None)
+        parameters = parameters_for(skill, self.scene)
+        if skill == "place-box" and not self.knows_blocked:
+            parameters = {"approach": "vertical"}
+        return as_decision(entries[skill], parameters, None)
