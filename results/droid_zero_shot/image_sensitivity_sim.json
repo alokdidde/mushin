@@ -1,0 +1,10 @@
+{
+  "records": 60,
+  "mean_abs_change_p_success_swapped": 0.0009,
+  "mean_abs_change_p_choice_swapped": 0.0017,
+  "mean_abs_change_p_success_none": 0.0049,
+  "mean_abs_change_p_choice_none": 0.0066,
+  "success_auroc_own": 0.88,
+  "success_auroc_swapped": 0.88,
+  "success_auroc_none": 0.88
+}
