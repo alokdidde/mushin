@@ -208,7 +208,8 @@ def check(data: Path, reader: Any, sample: int, results: bool, seed: int = 0,
                 Image.fromarray(image).save(show / f"{name}-{view}.png")
     if stray > STRAY_SHARE * compared:
         faults["twins' pictures differ away from the objects"] = stray
-    return {"checked": len(rows), "pairs_compared": compared, "pairs_with_stray_pixels": stray, "first_decisions": 2 * len(twins), "pictures": pictures,
+    return {"checked": len(rows), "pairs_compared": compared, "pairs_with_stray_pixels": stray,
+            "first_decisions": 2 * len(twins), "pictures": pictures,
             "missing_pictures": missing, "faults": dict(faults),
             "test_looks": sum(f"-{TEST_FAMILY}-" in r["seed"] for r, _ in rows)}
 
