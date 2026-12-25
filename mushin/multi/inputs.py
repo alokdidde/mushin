@@ -47,9 +47,12 @@ BLANK_STD = 3.0
 #: Twins may differ this near an object (fraction of the width: it, its shadow, its reflection);
 #: elsewhere, at most this many pixels by more than the noise.
 NEAR_OBJECT, STRAY_PIXELS, NOISE = 0.14, 20, 30
+#: Long shadows and reflections on the robot reach further in about 2% of pairs; the target mark
+#: that gave answers away did in 16%.
+STRAY_SHARE = 0.05
 
 
-def model_reader(name: str) -> Any:
+def model_reader(name: str, image_side: int | None = None, patches: bool = False) -> Any:
     """The model's own encoder without its weights."""
     from transformers import AutoConfig, AutoProcessor
 
@@ -61,14 +64,22 @@ def model_reader(name: str) -> Any:
         "tokenizer": processor.tokenizer, "image_processor": processor.image_processor,
         "image_token_id": config.image_token_id, "vision_start": config.vision_start_token_id,
         "vision_end": config.vision_end_token_id, "merge": config.vision_config.spatial_merge_size,
+        "image_side": image_side, "object_patches": patches,
+        "pad_token_id": processor.tokenizer.pad_token_id,
     })
     return reader
 
 
 def text_of(reader: Any, encoded: Any) -> str:
-    """The tokens as text, each picture as ``<picture>``."""
-    keep = [i for i, m in zip(encoded.input_ids, encoded.image_mask, strict=True) if not m]
-    text = reader.tokenizer.decode(keep, clean_up_tokenization_spaces=False)
+    """The tokens as text, each picture as ``<picture>`` and each object's patch as ``<patch>``."""
+    slots = sorted(slot for slot, _ in encoded.patches)
+    parts = []
+    for start, end in zip([0, *(s + 1 for s in slots)], [*slots, len(encoded.input_ids)],
+                          strict=True):
+        keep = [i for i, m in zip(encoded.input_ids[start:end], encoded.image_mask[start:end],
+                                  strict=True) if not m]
+        parts.append(reader.tokenizer.decode(keep, clean_up_tokenization_spaces=False))
+    text = "<patch>".join(parts)
     pair = reader.tokenizer.decode([reader.vision_start, reader.vision_end])
     return text.replace(pair, "<picture>")
 
@@ -128,7 +139,7 @@ def stray_pixels(a: np.ndarray, b: np.ndarray, records: tuple[dict[str, Any], ..
     for record in records:
         for u, v in record["faults"]["truth"]["uv"].values():
             differs &= np.hypot(x - u * width, y - v * height) >= NEAR_OBJECT * width
-    return int(differs.sum())
+    return round(int(differs.sum()) * (384 / width) ** 2)  # as in the 384 px frames as stored
 
 
 def picture_faults(shown: dict[str, np.ndarray], record: dict[str, Any], data: Path,
@@ -148,10 +159,32 @@ def picture_faults(shown: dict[str, np.ndarray], record: dict[str, Any], data: P
             found.append(f"the {view} picture is blank")
         if far(view, record) > SAME_PICTURE:
             found.append(f"the {view} picture isn't this record's")
-    if other and "scene" in shown and other["frames"]["scene"] \
-            and far("scene", record) >= far("scene", other):
-        found.append("the scene picture is as close to the twin's as to its own")
+    both = [v for v in shown if other and other["frames"].get(v)]
+    if both and sum(far(v, record) for v in both) >= sum(far(v, other) for v in both):
+        found.append("the pictures are as close to the twin's as to their own")
     return found
+
+
+def patch_faults(reader: Any, encoded: Any, text: str, record: dict[str, Any]) -> list[str]:
+    """Each object's patch must repeat the scene picture's token at that object's own position."""
+    if not reader.object_patches or not record["frames"].get("scene"):
+        return ["a patch without a scene picture"] if encoded.patches else []
+    seen = record["observation"]["objects"]
+    head, _, options = text.partition("Options:\n")
+    named = re.findall(r'"([^"]+)": <patch>\{', head)
+    named += re.findall(r"\n  object <patch>= (\S+)", options)
+    located = [name for name, o in seen.items() if o.get("image")]
+    if len(named) != len(encoded.patches) or set(named) != set(located):
+        return ["an object's patch is missing or misplaced"]
+    first = encoded.image_mask.index(1)
+    rows, columns = reader.grid(encoded.images[0])
+    for name, (_, source) in zip(named, encoded.patches, strict=True):
+        u, v = seen[name]["image"]
+        row, column = divmod(source - first, columns)
+        if abs((column + 0.5) / columns - u) > 1 / columns or \
+                abs((row + 0.5) / rows - v) > 1 / rows:
+            return ["a patch shows another place than its object's"]
+    return []
 
 
 def check(data: Path, reader: Any, sample: int, results: bool, seed: int = 0,
@@ -170,17 +203,19 @@ def check(data: Path, reader: Any, sample: int, results: bool, seed: int = 0,
     faults: Counter[str] = Counter()
     texts: dict[str, str] = {}
     scenes: dict[str, np.ndarray] = {}
-    pictures = missing = 0
+    pictures = missing = compared = stray = 0
     for record, other in rows:
         example = make_example(record, cards, reader, data, None, True, results)
         text = text_of(reader, example.encoded)
+        plain = text.replace(" <patch>=", " =").replace("<patch>", "")
         views = [v for v in ("scene", "wrist") if record["frames"].get(v)]
         shown = {v: picture_of(reader, payload)
                  for v, payload in zip(views, example.encoded.images, strict=True)}
         pictures, missing = pictures + len(shown), missing + 2 - len(shown)
-        found = text_faults(text, record, cards) + picture_faults(shown, record, data, other)
+        found = text_faults(plain, record, cards) + picture_faults(shown, record, data, other)
         if len(shown) != text.count("<picture>"):
             found.append("pictures and their places in the text don't match")
+        found += patch_faults(reader, example.encoded, text, record)
         if other is not None:
             mate = texts.setdefault(record["seed"], text)
             if mate != text:
@@ -189,8 +224,9 @@ def check(data: Path, reader: Any, sample: int, results: bool, seed: int = 0,
                 seen = scenes.pop(record["seed"], None)
                 if seen is None:
                     scenes[record["seed"]] = shown["scene"]
-                elif stray_pixels(seen, shown["scene"], (record, other)) > STRAY_PIXELS:
-                    found.append("twins' pictures differ away from the objects")
+                else:
+                    compared += 1
+                    stray += stray_pixels(seen, shown["scene"], (record, other)) > STRAY_PIXELS
         faults.update(found)
         if show is not None and other is not None and len(texts) <= 2:
             from PIL import Image
@@ -202,7 +238,10 @@ def check(data: Path, reader: Any, sample: int, results: bool, seed: int = 0,
                 f"{pairs.right_answer(record)}\n")
             for view, image in shown.items():
                 Image.fromarray(image).save(show / f"{name}-{view}.png")
-    return {"checked": len(rows), "first_decisions": 2 * len(twins), "pictures": pictures,
+    if stray > STRAY_SHARE * compared:
+        faults["twins' pictures differ away from the objects"] = stray
+    return {"checked": len(rows), "pairs_compared": compared, "pairs_with_stray_pixels": stray,
+            "first_decisions": 2 * len(twins), "pictures": pictures,
             "missing_pictures": missing, "faults": dict(faults),
             "test_looks": sum(f"-{TEST_FAMILY}-" in r["seed"] for r, _ in rows)}
 
@@ -217,7 +256,9 @@ def main(argv: list[str] | None = None) -> int:
     from mushin.train.sft import load_config
 
     config = load_config(options.config)
-    report = check(options.data, model_reader(config["backbone"]["name"]), options.sample,
+    report = check(options.data, model_reader(
+        config["backbone"]["name"], config["backbone"].get("image_side"),
+        config["backbone"].get("object_patches", False)), options.sample,
                    config["data"].get("with_results", False), show=options.show)
     print(json.dumps(report, indent=1))
     return int(bool(report["faults"]))

@@ -135,11 +135,13 @@ def score(checkpoint: Path, data: Path, batch: int, device: str,
     pairs = scorable(read_records(data / "records.jsonl"))
     rows = [(r, t) for a, b in pairs for r, t in ((a, b), (b, a))]
     answers: dict[str, list[tuple[str, str]]] = {}
+    speed = time_per_decision(model, [r for r, _ in rows[:30]], cards, data, results, device)
     for mode in modes:
         given: list[str] = []
         for i in range(0, len(rows), batch):
             encoded = [model.backbone.encode(segments(
-                r, cards, frames_for(r, t, data, mode), None, results))
+                r, cards, frames_for(r, t, data, mode), None, results,
+                model.backbone.object_patches))
                 for r, t in rows[i: i + batch]]
             with torch.no_grad(), autocast(device):
                 predictions = model(model.backbone.collate(encoded),
@@ -147,7 +149,39 @@ def score(checkpoint: Path, data: Path, batch: int, device: str,
             given += [answer(p, cards, r)
                       for p, (r, _) in zip(predictions, rows[i: i + batch], strict=True)]
         answers[mode] = list(zip(given[::2], given[1::2], strict=True))
-    return summary(pairs, answers)
+    return {**summary(pairs, answers), "ms_per_decision": speed}
+
+
+def time_per_decision(model: Any, records: list[dict[str, Any]], cards: dict[str, Any],
+                      data: Path, results: bool, device: str) -> dict[str, float]:
+    """Median milliseconds for one decision on its own (reading the pictures and text included),
+    with pictures as stored and at the size this checkpoint uses."""
+    import statistics
+    import time
+
+    import torch
+
+    from mushin.model.sequence import layout_from_tags, segments
+    from mushin.train.sft import autocast
+
+    used = getattr(model.backbone, "image_side", None)
+    out = {}
+    for name, side in (("stored", None), (str(used or "stored"), used)):
+        model.backbone.image_side = side
+        spent = []
+        for record in records:
+            frames = frames_for(record, record, data, "real")
+            started = time.perf_counter()
+            encoded = model.backbone.encode(segments(
+                record, cards, frames, None, results, model.backbone.object_patches))
+            with torch.no_grad(), autocast(device):
+                prediction = model(model.backbone.collate([encoded]),
+                                   [layout_from_tags(encoded.tags)])[0]
+            float(prediction.choice.float().max())  # waits for the GPU
+            spent.append(1000 * (time.perf_counter() - started))
+        out[name] = round(statistics.median(spent[len(spent) // 6:]), 1)
+    model.backbone.image_side = used
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:

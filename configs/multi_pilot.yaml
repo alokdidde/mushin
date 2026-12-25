@@ -3,7 +3,8 @@
 # Passes at >= 70% on unseen pairs with the cameras on and >= 30 points fewer with them blank.
 stage: lora
 init: runs/qwen35_08b_warmup/checkpoint.pt
-backbone: {kind: vlm, name: Qwen/Qwen3.5-0.8B, dtype: bfloat16, attn_implementation: sdpa}
+backbone: {kind: vlm, name: Qwen/Qwen3.5-0.8B, dtype: bfloat16, attn_implementation: sdpa,
+           object_patches: true}   # each listed object comes with what the camera shows at its spot
 head_width: 256
 lora: {rank: 16, alpha: 32, dropout: 0.05}
 data: {dir: data/multi, train_splits: null, limit: 10000, eval_splits: train, eval_limit: 200,
@@ -14,7 +15,7 @@ train:
   batch_size: 8
   grad_accum: 1
   lr: 2.0e-4
-  head_lr: 5.0e-4
+  head_lr: 2.0e-4              # the object match learns slower or not at all above this
   weight_decay: 0.01
   warmup_steps: 100
   log_every: 50

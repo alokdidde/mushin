@@ -76,7 +76,8 @@ def make_example(record: dict[str, Any], cards: dict[str, Any], backbone: Backbo
     data = record.get("_dir", data)  # records mixed in from another dataset carry their folder
     if frames and data is not None:
         images = {v: Image.open(data / p) for v, p in record["frames"].items() if p is not None}
-    encoded = backbone.encode(segments(record, cards, images, rng, with_results))
+    encoded = backbone.encode(segments(
+        record, cards, images, rng, with_results, backbone.object_patches))
     layout = layout_from_tags(encoded.tags)
     return Example(record["record_id"], encoded, layout, targets_for(record, layout))
 
