@@ -207,7 +207,9 @@ def idle(skill_id: str, observation: dict[str, Any]) -> bool:
     if skill_id == "test-weight":
         return holding or not weight_open(observation)
     if skill_id == "look-again":
-        return observation.get("estimate_quality") != "coarse"
+        # The camera arm stays still while a person is there, so looking has to wait too.
+        return observation.get("estimate_quality") != "coarse" \
+            or bool(observation.get("person_in_workspace"))
     if skill_id == "ask":
         return not observation.get("candidate_targets")
     if skill_id == "wait":
