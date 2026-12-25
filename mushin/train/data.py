@@ -73,11 +73,40 @@ def make_example(record: dict[str, Any], cards: dict[str, Any], backbone: Backbo
                  data: Path | None, rng: random.Random | None = None,
                  frames: bool = True, with_results: bool = False) -> Example:
     images = None
+    data = record.get("_dir", data)  # records mixed in from another dataset carry their folder
     if frames and data is not None:
         images = {v: Image.open(data / p) for v, p in record["frames"].items() if p is not None}
     encoded = backbone.encode(segments(record, cards, images, rng, with_results))
     layout = layout_from_tags(encoded.tags)
     return Example(record["record_id"], encoded, layout, targets_for(record, layout))
+
+
+def load_mixed(extra: Sequence[dict[str, Any]], records: list[dict[str, Any]],
+               cards: dict[str, Any]) -> list[float]:
+    """Append each ``extra`` dataset ({dir, splits, limit, share}) to ``records`` and its cards
+    to ``cards``; return per-record sampling weights so that each extra dataset makes up
+    ``share`` of the samples drawn and the base dataset the rest."""
+    base = len(records)
+    groups = []
+    for spec in extra:
+        folder = Path(spec["dir"])
+        more, more_cards = load_dataset(folder, spec.get("splits"), spec.get("limit"))
+        for name in ("tasks", "skills"):
+            clash = set(cards[name]) & set(more_cards[name])
+            if any(cards[name][k] != more_cards[name][k] for k in clash):
+                raise ValueError(f"{folder}: cards.json {name} disagree with the base dataset")
+            cards[name].update(more_cards[name])
+        for record in more:
+            record["_dir"] = folder
+        groups.append((len(more), float(spec["share"])))
+        records += more
+    rest = 1.0 - sum(share for _, share in groups)
+    if rest <= 0:
+        raise ValueError("data.extra shares must add up to less than 1")
+    weights = [rest / base] * base
+    for count, share in groups:
+        weights += [share / count] * count
+    return weights
 
 
 class DecisionDataset(torch.utils.data.Dataset):

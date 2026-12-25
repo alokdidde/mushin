@@ -23,7 +23,7 @@ import yaml
 from mushin.eval.metrics import choice_metrics, success_metrics
 from mushin.model.head import MushinModel
 from mushin.train import checkpoint
-from mushin.train.data import IGNORE, DecisionDataset, collate, load_dataset
+from mushin.train.data import IGNORE, DecisionDataset, collate, load_dataset, load_mixed
 from mushin.train.losses import DEFAULT_WEIGHTS, decision_loss
 
 
@@ -101,11 +101,17 @@ def loaders(config: dict[str, Any], model: MushinModel) -> tuple[Any, Any]:
     batch = config["train"].get("batch_size", 8)
     workers = config["train"].get("workers", 0)
     make = collate(model.backbone)
+    seed = config["train"].get("seed", 0)
+    sampling: dict[str, Any] = {"shuffle": True}
+    if data_cfg.get("extra"):
+        # Other datasets (e.g. real footage) mixed in at a fixed share of the samples drawn.
+        weights = load_mixed(data_cfg["extra"], train_records, cards)
+        sampling = {"sampler": torch.utils.data.WeightedRandomSampler(
+            weights, len(weights), generator=torch.Generator().manual_seed(seed))}
     train = torch.utils.data.DataLoader(
-        DecisionDataset(train_records, cards, model.backbone, data, True, frames,
-                        config["train"].get("seed", 0), results),
-        batch_size=batch, shuffle=True, collate_fn=make, num_workers=workers,
-        generator=torch.Generator().manual_seed(config["train"].get("seed", 0)),
+        DecisionDataset(train_records, cards, model.backbone, data, True, frames, seed, results),
+        batch_size=batch, collate_fn=make, num_workers=workers,
+        generator=torch.Generator().manual_seed(seed), **sampling,
     )
     evaluation = torch.utils.data.DataLoader(
         DecisionDataset(eval_records, cards, model.backbone, data, False, frames,
