@@ -1,0 +1,22 @@
+{
+ "outcome@256": {
+  "accuracy": 0.568,
+  "auroc": 0.581,
+  "s": 353
+ },
+ "holding@256": {
+  "accuracy": 0.743,
+  "auroc": 0.836,
+  "s": 269
+ },
+ "outcome@512": {
+  "accuracy": 0.545,
+  "auroc": 0.585,
+  "s": 991
+ },
+ "holding@512": {
+  "accuracy": 0.785,
+  "auroc": 0.874,
+  "s": 974
+ }
+}
