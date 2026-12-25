@@ -1,0 +1,13 @@
+You are looking at footage from a real robot arm. Answer the question from the camera images alone; nothing else about the scene is given.
+Goal: Question: how far along is the robot's attempt?
+Observation: {"gripper_state": "unknown", "observation_id": "obs-1"}
+Recent steps:
+none
+Scene camera: <|vision_start|>[64 image tokens]<|vision_end|>
+Wrist camera: <|vision_start|>[64 image tokens]<|vision_end|>
+Options:
+* answer-progress-start@1: Near the start: the attempt has only just begun. Applies when: Choose this answer when the camera images show it. Inputs: none.
+* answer-progress-middle@1: In the middle: the attempt is under way. Applies when: Choose this answer when the camera images show it. Inputs: none.
+* answer-progress-end@1: Near the end: the attempt is finishing. Applies when: Choose this answer when the camera images show it. Inputs: none.
+* abstain: do not run any skill now and hand the decision back to the harness.
+Decide:

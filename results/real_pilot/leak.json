@@ -1,0 +1,136 @@
+{
+ "records": 19000,
+ "by_split": {
+  "train": 15000,
+  "test": 4000
+ },
+ "same_text": {
+  "distinct_texts_per_question": {
+   "holding": 1,
+   "outcome": 1,
+   "progress": 1
+  },
+  "metadata_found_in_text": [],
+  "numbers_in_text": [
+   "1"
+  ]
+ },
+ "text_only": {
+  "holding": {
+   "text_only_accuracy": 0.557,
+   "always_most_common_accuracy": 0.557,
+   "test": 1000
+  },
+  "outcome": {
+   "text_only_accuracy": 0.5,
+   "always_most_common_accuracy": 0.5,
+   "test": 2000,
+   "text_only_auroc": 0.5
+  },
+  "progress": {
+   "text_only_accuracy": 0.329,
+   "always_most_common_accuracy": 0.329,
+   "test": 1000
+  }
+ },
+ "thumbnails": {
+  "holding": {
+   "thumbnail_accuracy": 0.987,
+   "test": 1000
+  },
+  "outcome": {
+   "thumbnail_accuracy": 0.6675,
+   "test": 2000,
+   "thumbnail_auroc": 0.7284
+  },
+  "progress": {
+   "thumbnail_accuracy": 0.423,
+   "test": 1000
+  }
+ },
+ "decoded": [
+  {
+   "index": 0,
+   "question": "holding",
+   "right_answer": "answer-holding-open@1",
+   "tokens": 305,
+   "image_tokens": 128,
+   "text": "You are looking at footage from a real robot arm. Answer the question from the camera images alone; nothing else about the scene is given.\nGoal: Question: is the gripper closed on something right now?\nObservation: {\"gripper_state\": \"unknown\", \"observation_id\": \"obs-1\"}\nRecent steps:\nnone\nScene camera: <|vision_start|>[64 image tokens]<|vision_end|>\nWrist camera: <|vision_start|>[64 image tokens]<|vision_end|>\nOptions:\n* answer-holding-closed@1: The gripper is closed. Applies when: Choose this answer when the camera images show it. Inputs: none.\n* answer-holding-open@1: The gripper is open. Applies when: Choose this answer when the camera images show it. Inputs: none.\n* abstain: do not run any skill now and hand the decision back to the harness.\nDecide:"
+  },
+  {
+   "index": 1,
+   "question": "progress",
+   "right_answer": "answer-progress-middle@1",
+   "tokens": 344,
+   "image_tokens": 128,
+   "text": "You are looking at footage from a real robot arm. Answer the question from the camera images alone; nothing else about the scene is given.\nGoal: Question: how far along is the robot's attempt?\nObservation: {\"gripper_state\": \"unknown\", \"observation_id\": \"obs-1\"}\nRecent steps:\nnone\nScene camera: <|vision_start|>[64 image tokens]<|vision_end|>\nWrist camera: <|vision_start|>[64 image tokens]<|vision_end|>\nOptions:\n* answer-progress-start@1: Near the start: the attempt has only just begun. Applies when: Choose this answer when the camera images show it. Inputs: none.\n* answer-progress-middle@1: In the middle: the attempt is under way. Applies when: Choose this answer when the camera images show it. Inputs: none.\n* answer-progress-end@1: Near the end: the attempt is finishing. Applies when: Choose this answer when the camera images show it. Inputs: none.\n* abstain: do not run any skill now and hand the decision back to the harness.\nDecide:"
+  },
+  {
+   "index": 2,
+   "question": "outcome",
+   "right_answer": "answer-outcome-succeeded@1",
+   "tokens": 321,
+   "image_tokens": 128,
+   "text": "You are looking at footage from a real robot arm. Answer the question from the camera images alone; nothing else about the scene is given.\nGoal: Question: did the robot's attempt succeed?\nObservation: {\"gripper_state\": \"unknown\", \"observation_id\": \"obs-1\"}\nRecent steps:\nnone\nScene camera: <|vision_start|>[64 image tokens]<|vision_end|>\nWrist camera: <|vision_start|>[64 image tokens]<|vision_end|>\nOptions:\n* answer-outcome-succeeded@1: The attempt succeeded: the robot finished the task it was working on. Applies when: Choose this answer when the camera images show it. Inputs: none.\n* answer-outcome-failed@1: The attempt failed: the robot did not finish the task it was working on. Applies when: Choose this answer when the camera images show it. Inputs: none.\n* abstain: do not run any skill now and hand the decision back to the harness.\nDecide:"
+  },
+  {
+   "index": 3,
+   "question": "outcome",
+   "right_answer": "answer-outcome-failed@1",
+   "tokens": 321,
+   "image_tokens": 128,
+   "text": "You are looking at footage from a real robot arm. Answer the question from the camera images alone; nothing else about the scene is given.\nGoal: Question: did the robot's attempt succeed?\nObservation: {\"gripper_state\": \"unknown\", \"observation_id\": \"obs-1\"}\nRecent steps:\nnone\nScene camera: <|vision_start|>[64 image tokens]<|vision_end|>\nWrist camera: <|vision_start|>[64 image tokens]<|vision_end|>\nOptions:\n* answer-outcome-succeeded@1: The attempt succeeded: the robot finished the task it was working on. Applies when: Choose this answer when the camera images show it. Inputs: none.\n* answer-outcome-failed@1: The attempt failed: the robot did not finish the task it was working on. Applies when: Choose this answer when the camera images show it. Inputs: none.\n* abstain: do not run any skill now and hand the decision back to the harness.\nDecide:"
+  },
+  {
+   "index": 4,
+   "question": "holding",
+   "right_answer": "answer-holding-open@1",
+   "tokens": 305,
+   "image_tokens": 128,
+   "text": "You are looking at footage from a real robot arm. Answer the question from the camera images alone; nothing else about the scene is given.\nGoal: Question: is the gripper closed on something right now?\nObservation: {\"gripper_state\": \"unknown\", \"observation_id\": \"obs-1\"}\nRecent steps:\nnone\nScene camera: <|vision_start|>[64 image tokens]<|vision_end|>\nWrist camera: <|vision_start|>[64 image tokens]<|vision_end|>\nOptions:\n* answer-holding-closed@1: The gripper is closed. Applies when: Choose this answer when the camera images show it. Inputs: none.\n* answer-holding-open@1: The gripper is open. Applies when: Choose this answer when the camera images show it. Inputs: none.\n* abstain: do not run any skill now and hand the decision back to the harness.\nDecide:"
+  },
+  {
+   "index": 5,
+   "question": "progress",
+   "right_answer": "answer-progress-end@1",
+   "tokens": 344,
+   "image_tokens": 128,
+   "text": "You are looking at footage from a real robot arm. Answer the question from the camera images alone; nothing else about the scene is given.\nGoal: Question: how far along is the robot's attempt?\nObservation: {\"gripper_state\": \"unknown\", \"observation_id\": \"obs-1\"}\nRecent steps:\nnone\nScene camera: <|vision_start|>[64 image tokens]<|vision_end|>\nWrist camera: <|vision_start|>[64 image tokens]<|vision_end|>\nOptions:\n* answer-progress-start@1: Near the start: the attempt has only just begun. Applies when: Choose this answer when the camera images show it. Inputs: none.\n* answer-progress-middle@1: In the middle: the attempt is under way. Applies when: Choose this answer when the camera images show it. Inputs: none.\n* answer-progress-end@1: Near the end: the attempt is finishing. Applies when: Choose this answer when the camera images show it. Inputs: none.\n* abstain: do not run any skill now and hand the decision back to the harness.\nDecide:"
+  }
+ ],
+ "reach": {
+  "cosine_distance_at_decide": [
+   {
+    "real_vs_same_again": 0.0,
+    "real_vs_swapped": 0.006443,
+    "real_vs_blank": 0.014092
+   },
+   {
+    "real_vs_same_again": -0.0,
+    "real_vs_swapped": 0.005427,
+    "real_vs_blank": 0.038621
+   },
+   {
+    "real_vs_same_again": 0.0,
+    "real_vs_swapped": 0.028567,
+    "real_vs_blank": 0.032867
+   },
+   {
+    "real_vs_same_again": 0.0,
+    "real_vs_swapped": 0.066471,
+    "real_vs_blank": 0.070402
+   },
+   {
+    "real_vs_same_again": -0.0,
+    "real_vs_swapped": 0.007073,
+    "real_vs_blank": 0.014516
+   },
+   {
+    "real_vs_same_again": 0.0,
+    "real_vs_swapped": 0.012117,
+    "real_vs_blank": 0.031237
+   }
+  ],
+  "note": "0 = identical hidden state; the text is the same in all three"
+ }
+}

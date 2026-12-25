@@ -1,0 +1,12 @@
+You are looking at footage from a real robot arm. Answer the question from the camera images alone; nothing else about the scene is given.
+Goal: Question: did the robot's attempt succeed?
+Observation: {"gripper_state": "unknown", "observation_id": "obs-1"}
+Recent steps:
+none
+Scene camera: <|vision_start|>[64 image tokens]<|vision_end|>
+Wrist camera: <|vision_start|>[64 image tokens]<|vision_end|>
+Options:
+* answer-outcome-succeeded@1: The attempt succeeded: the robot finished the task it was working on. Applies when: Choose this answer when the camera images show it. Inputs: none.
+* answer-outcome-failed@1: The attempt failed: the robot did not finish the task it was working on. Applies when: Choose this answer when the camera images show it. Inputs: none.
+* abstain: do not run any skill now and hand the decision back to the harness.
+Decide:

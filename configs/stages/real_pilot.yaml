@@ -1,0 +1,33 @@
+# Real-footage test of the v0.2 plan: the camera pilot's 10,000-decision run again, with the same
+# settings and the same 30,000 simulated samples (3,750 updates' worth), plus about 15,000 DROID
+# questions from training labs drawn on top (1 in 3 samples, 5,625 updates in all). The camera
+# pilot's own multi-pilot-10000 checkpoint is the "without real footage" run. Both are scored on
+# the held-out pairs (real/blank/swapped frames) and on DROID labs never seen in training.
+name: real-pilot
+image: runpod/base:1.0.2-cuda1281-ubuntu2404
+extras: train,gpu
+allow_spot: false
+resources: {min_gpu_gb: 24, min_vcpus: 8, est_hours_per_unit: 2.4}   # 5,625 updates + scoring
+work_units: 1
+command: >-
+  python -m mushin.multi.relabel data/multi &&
+  hf download alokdidde/mushin-multi-pilot-test --repo-type dataset --local-dir data/multi_test &&
+  python -m mushin.multi.relabel data/multi_test &&
+  hf download alokdidde/mushin-real-pilot --repo-type dataset --local-dir data/real &&
+  python -m mushin.real.droid unpack --out data/real &&
+  python -m mushin.multi.inputs data/multi --sample 800 &&
+  hf download alokdidde/mushin-runs --include "sft-warmup/*" "multi-pilot-10000/multi_pilot/checkpoint.pt" --local-dir runs_in &&
+  mkdir -p runs/qwen35_08b_warmup &&
+  cp runs_in/sft-warmup/qwen35_08b_warmup/checkpoint.pt runs/qwen35_08b_warmup/ &&
+  python -m mushin.train.sft --config configs/multi_pilot.yaml --set data.limit=10000 --set train.max_steps=5625 --set out=runs/real_pilot --set "data.extra=[{dir: data/real, splits: [train], share: 0.3333333}]" &&
+  rm -r runs/qwen35_08b_warmup &&
+  python -m mushin.multi.pairs score --checkpoint runs/real_pilot/checkpoint.pt --data data/multi_test --out runs/real_pilot/pairs.json &&
+  python -m mushin.real.score --checkpoint runs/real_pilot/checkpoint.pt --data data/real --out runs/real_pilot/real.json &&
+  python -m mushin.real.score --checkpoint runs_in/multi-pilot-10000/multi_pilot/checkpoint.pt --data data/real --out runs/real_pilot/real_without.json
+out_dir: runs
+max_hours: 4
+disk_gb: 40
+budget_usd: 4
+secrets: [HF_TOKEN]
+env: {MUSHIN_DATA_REPO: alokdidde/mushin-multi-pilot, MUSHIN_DATA_DIR: data/multi,
+      MUSHIN_OUT_REPO: alokdidde/mushin-runs, MUSHIN_OUT_PREFIX: real-pilot}
