@@ -7,7 +7,7 @@ name: real-pilot
 image: runpod/base:1.0.2-cuda1281-ubuntu2404
 extras: train,gpu
 allow_spot: false
-resources: {min_gpu_gb: 24, min_vcpus: 8, est_hours_per_unit: 2.4}   # 5,625 updates + scoring
+resources: {min_gpu_gb: 24, min_vcpus: 8, est_hours_per_unit: 3.2}   # 5,625 updates (~1.8 h) + scoring (~1 h)
 work_units: 1
 command: >-
   python -m mushin.multi.relabel data/multi &&
@@ -16,16 +16,16 @@ command: >-
   hf download alokdidde/mushin-real-pilot --repo-type dataset --local-dir data/real &&
   python -m mushin.real.droid unpack --out data/real &&
   python -m mushin.multi.inputs data/multi --sample 800 &&
-  hf download alokdidde/mushin-runs --include "sft-warmup/*" "multi-pilot-10000/multi_pilot/checkpoint.pt" --local-dir runs_in &&
+  hf download alokdidde/mushin-runs --include "sft-warmup/*" "multi-pilot-10000-patches/multi_pilot/checkpoint.pt" --local-dir runs_in &&
   mkdir -p runs/qwen35_08b_warmup &&
   cp runs_in/sft-warmup/qwen35_08b_warmup/checkpoint.pt runs/qwen35_08b_warmup/ &&
   python -m mushin.train.sft --config configs/multi_pilot.yaml --set data.limit=10000 --set train.max_steps=5625 --set out=runs/real_pilot --set "data.extra=[{dir: data/real, splits: [train], share: 0.3333333}]" &&
   rm -r runs/qwen35_08b_warmup &&
   python -m mushin.multi.pairs score --checkpoint runs/real_pilot/checkpoint.pt --data data/multi_test --out runs/real_pilot/pairs.json &&
-  python -m mushin.real.score --checkpoint runs/real_pilot/checkpoint.pt --data data/real --out runs/real_pilot/real.json &&
-  python -m mushin.real.score --checkpoint runs_in/multi-pilot-10000/multi_pilot/checkpoint.pt --data data/real --out runs/real_pilot/real_without.json
+  python -m mushin.real.score --checkpoint runs/real_pilot/checkpoint.pt --data data/real --limit 700 --out runs/real_pilot/real.json &&
+  python -m mushin.real.score --checkpoint runs_in/multi-pilot-10000-patches/multi_pilot/checkpoint.pt --data data/real --limit 700 --out runs/real_pilot/real_without.json
 out_dir: runs
-max_hours: 4
+max_hours: 4.5
 disk_gb: 40
 budget_usd: 4
 secrets: [HF_TOKEN]
