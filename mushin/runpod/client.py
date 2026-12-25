@@ -152,7 +152,8 @@ class RunPodClient:
         reply = self._request("POST", GRAPHQL, {"query": query, "variables": variables})
         if reply.get("errors"):
             messages = [str(e.get("message")) for e in reply["errors"]]
-            gone = any("no longer any instances available" in m for m in messages)
+            gone = any("no longer any instances available" in m
+                       or "does not have the resources" in m for m in messages)
             raise (NoMachine if gone else RunPodError)(f"GraphQL: {messages}")
         return next(iter(reply["data"].values()))
 

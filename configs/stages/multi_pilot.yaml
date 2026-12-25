@@ -22,7 +22,7 @@ command: >-
 out_dir: runs
 max_hours: 2.5
 disk_gb: 40
-budget_usd: 2
+budget_usd: 4
 secrets: [HF_TOKEN]
 env: {LIMIT: 2500, MUSHIN_DATA_REPO: alokdidde/mushin-multi-pilot, MUSHIN_DATA_DIR: data/multi,
       MUSHIN_OUT_REPO: alokdidde/mushin-runs, MUSHIN_OUT_PREFIX: multi-pilot-2500}
