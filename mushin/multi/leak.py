@@ -1,6 +1,7 @@
 """Can the right object be found without the pictures? (It must not be.)
 
     python -m mushin.multi.leak --train-pairs 3000 --test-pairs 600 [--workers 4] [--out FILE]
+    python -m mushin.multi.leak --data DIR --test DIR [--out FILE]
 
 Builds the first decision of many pairs exactly as ``mushin.multi.build`` does (same scenes, same
 settling, same text), without rendering or labelling, then fits text-only models on one set of
@@ -10,6 +11,9 @@ seeds and scores them on another:
   text (positions, order, counts, the goal's words);
 - ``words``: logistic regression on the raw text's word and character n-grams, to catch anything
   the hand-made features miss.
+
+With ``--data`` and ``--test`` it reads the first decisions of built datasets instead: the very
+records a model trains on and is scored on.
 
 The answer is an object id, or "none" when nothing on the table fits. Reported per number of
 objects next to blind guessing, with pair accuracy (both twins right). A text-only model gives
@@ -86,6 +90,21 @@ def first_text(job: tuple[str, str, int, str]) -> list[dict[str, Any]]:
             "answer": live.goal_id or NONE,
         })
     return out
+
+
+def rows_of(data: Path) -> list[dict[str, Any]]:
+    """The first decisions of a built dataset's scorable pairs, in ``first_text``'s form."""
+    from mushin.data.splits import read_records
+    from mushin.multi.pairs import right_answer, scorable
+
+    return [{
+        "seed": r["seed"], "twin": r["faults"]["scene"]["twin"], "body": r["body"],
+        "kind": r["faults"]["scene"]["kind"], "count": len(r["observation"]["objects"]),
+        "goal": r["task"]["goal"], "named": r["faults"]["scene"]["named"],
+        "observation": r["observation"],
+        "skills": [o["skill_id"] for o in r["options"] if o["kind"] == "skill"],
+        "answer": right_answer(r),
+    } for pair in scorable(read_records(data / "records.jsonl")) for r in pair]
 
 
 def text_of(row: dict[str, Any]) -> str:
@@ -186,7 +205,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--workers", type=int, default=max(1, multiprocessing.cpu_count()))
     parser.add_argument("--uzumaki", type=Path, default=None)
     parser.add_argument("--out", type=Path, default=None)
+    parser.add_argument("--data", type=Path, help="built training dataset")
+    parser.add_argument("--test", type=Path, help="built test dataset")
     options = parser.parse_args(argv)
+    if bool(options.data) != bool(options.test):
+        parser.error("--data and --test go together")
+    if options.data:
+        return _report(check(rows_of(options.data), rows_of(options.test)), options.out)
     root = str(B.use_uzumaki(options.uzumaki))
     single_thread_blas()
     names, total = S.ARM_BODIES, options.train_pairs + options.test_pairs
@@ -196,10 +221,14 @@ def main(argv: list[str] | None = None) -> int:
         pairs = pool.map(first_text, jobs, chunksize=20)
     train = [r for p in pairs[: options.train_pairs] for r in p]
     test = [r for p in pairs[options.train_pairs:] for r in p]
-    result = {**check(train, test), "wall_s": round(time.monotonic() - started)}
+    return _report({**check(train, test), "wall_s": round(time.monotonic() - started)},
+                   options.out)
+
+
+def _report(result: dict[str, Any], out: Path | None) -> int:
     print(json.dumps(result, indent=1))
-    if options.out is not None:
-        options.out.write_text(json.dumps(result, indent=1))
+    if out is not None:
+        out.write_text(json.dumps(result, indent=1))
     return 0 if result["passes"] else 1
 
 
