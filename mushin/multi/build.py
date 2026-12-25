@@ -31,6 +31,7 @@ import statistics
 import sys
 import time
 from collections import Counter
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +42,7 @@ from mushin.data.finalize import write_shard
 from mushin.data.labels import (
     ABSTAIN_UTILITY,
     SOFT_TEMPERATURE,
+    STEP_COST,
     parameter_labels,
     utility,
 )
@@ -49,7 +51,7 @@ from mushin.multi import scene as S
 from mushin.schema import ABSTAIN, SCHEMA_ID, option_id, validate_record
 
 GENERATOR = "multi-v1"
-LABEL_VERSION = "cf-v2-multi"
+LABEL_VERSION = "cf-v2.1-multi"
 #: Perturbed tries per option: hopeless ones stop at the first number, clear ones at the second.
 TRIES = (2, 4, 8)
 WRONG_OBJECT_TRIES = 1
@@ -265,7 +267,10 @@ class Labeller:
 
 
 def _labels(label: dict[str, Any], teacher: str, inputs: dict[str, Any],
-            goal: str | None) -> dict[str, Any]:
+            goal: str | None, pointless: Iterable[str] = ()) -> dict[str, Any]:
+    """``pointless`` options change nothing here (placing with an empty hand). The planner that
+    takes over recovers, so a few lucky tries can make one look best; doing nothing first can
+    never beat acting now, so each is worth at most one step less than the best real option."""
     outcomes: dict[str, Any] = {}
     params: dict[str, Any] = {}
     values = {}
@@ -286,6 +291,10 @@ def _labels(label: dict[str, Any], teacher: str, inputs: dict[str, Any],
             params[oid] = labelled
     outcomes[ABSTAIN] = {"success": None, "primary": "abstained"}
     values[ABSTAIN] = ABSTAIN_UTILITY
+    idle = set(pointless)
+    real = max(v for o, v in values.items() if o not in idle)
+    values.update({o: round(min(v, real - STEP_COST), 6)
+                   for o, v in values.items() if o in idle})
     # The v1 rule for ties and soft targets, on expected instead of single-try utilities.
     import math
 
@@ -298,6 +307,13 @@ def _labels(label: dict[str, Any], teacher: str, inputs: dict[str, Any],
     soft[hard] = round(soft[hard] + round(1.0 - sum(soft.values()), 6), 6)
     return {"option_outcomes": outcomes, "utility": values, "choice": hard, "choice_soft": soft,
             "params": params}
+
+
+def pointless(truth: dict[str, Any]) -> tuple[str, ...]:
+    """Options the arm rejects outright, given what it really holds."""
+    if truth["held"] is None:
+        return ("place-box@1",)
+    return ("pick-object@1", "pick-and-place-object@1")
 
 
 def workable(play: Any, scenes: list[S.MultiScene]) -> bool:
@@ -418,7 +434,8 @@ def build_pair(job: tuple[str, str, int, float, str, bool, str, bool]) -> dict[s
             label = labeller.step(at, noise_rng, truth)
             entries = offered(step.request, S.EXECUTABLE)
             teacher = as_choice(step.teacher)
-            labels = _labels(label, teacher["option_id"], inputs, truth["named_object"])
+            labels = _labels(label, teacher["option_id"], inputs, truth["named_object"],
+                             pointless(truth))
             paths: dict[str, str | None] = {"scene": None, "wrist": None}
             for view, data in step.frames.items():
                 if data is not None:
@@ -463,6 +480,42 @@ def build_pair(job: tuple[str, str, int, float, str, bool, str, bool]) -> dict[s
                 render_s=render_s, image_bytes=sum(len(d) for d in images.values()))
 
 
+def done_seeds(out: Path) -> set[str]:
+    """Seeds whose records an earlier run already wrote (or uploaded as shards)."""
+    done = set()
+    for path in [out / "records.jsonl", *out.glob("shards/*/records.jsonl")]:
+        if path.exists():
+            done |= {json.loads(line)["seed"] for line in path.open()}
+    return done
+
+
+def run_batch(out: Path, jobs: list[Any], build: Any, workers: int, shard_size: int,
+              what: str) -> list[dict[str, Any]]:
+    """Run ``build`` on every job in fresh processes, appending ``records`` and ``tries`` as each
+    finishes (and closing a shard every ``shard_size`` jobs); returns the rest of each result."""
+    started, results = time.monotonic(), []
+    shard: dict[str, list[dict[str, Any]]] = {"records": [], "tries": []}
+    shards = len(list(out.glob("shards/s*")))
+    context = multiprocessing.get_context("spawn")
+    with context.Pool(workers, maxtasksperchild=3) as pool, \
+            (out / "records.jsonl").open("a") as records, (out / "tries.jsonl").open("a") as tries:
+        for n, result in enumerate(pool.imap_unordered(build, jobs), 1):
+            for name, handle in (("records", records), ("tries", tries)):
+                rows = result.pop(name)
+                for row in rows:
+                    handle.write(json.dumps(row, sort_keys=True) + "\n")
+                handle.flush()
+                result[f"n_{name}"] = len(rows)
+                shard[name] += rows
+            results.append(result)
+            if shard_size and (n % shard_size == 0 or n == len(jobs)):
+                write_shard(out, shards, shard["records"], shard["tries"])
+                shards, shard = shards + 1, {"records": [], "tries": []}
+            if n % 10 == 0 or n == len(jobs):
+                print(f"{n}/{len(jobs)} {what}, {time.monotonic() - started:.0f} s", flush=True)
+    return results
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m mushin.multi.build", description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
@@ -500,36 +553,15 @@ def main(argv: list[str] | None = None) -> int:
             cards["skills"][skill.sha256] = planner._skill_card(snapshot, skill.skill_id,
                                                                 skill.skill_version)
     (out / "cards.json").write_text(json.dumps(cards, indent=1, sort_keys=True))
-    done = set()
-    for path in [out / "records.jsonl", *out.glob("shards/*/records.jsonl")]:
-        if path.exists():
-            done |= {json.loads(line)["seed"] for line in path.open()}
+    done = done_seeds(out)
     from mushin.data.generate import episode_seed
 
     jobs = [(names[i % len(names)], options.family, i, options.epsilon, str(out),
              not options.no_frames, root, options.first_only)
             for i in range(options.start, options.start + options.pairs)
             if episode_seed(options.family, names[i % len(names)], i) not in done]
-    started, results = time.monotonic(), []
-    shard: dict[str, list[dict[str, Any]]] = {"records": [], "tries": []}
-    shards = len(list(out.glob("shards/s*")))
-    context = multiprocessing.get_context("spawn")
-    with context.Pool(options.workers, maxtasksperchild=3) as pool, \
-            (out / "records.jsonl").open("a") as records, (out / "tries.jsonl").open("a") as tries:
-        for n, result in enumerate(pool.imap_unordered(build_pair, jobs), 1):
-            for name, handle in (("records", records), ("tries", tries)):
-                rows = result.pop(name)
-                for row in rows:
-                    handle.write(json.dumps(row, sort_keys=True) + "\n")
-                handle.flush()
-                result[f"n_{name}"] = len(rows)
-                shard[name] += rows
-            results.append(result)
-            if options.shard_pairs and (n % options.shard_pairs == 0 or n == len(jobs)):
-                write_shard(out, shards, shard["records"], shard["tries"])
-                shards, shard = shards + 1, {"records": [], "tries": []}
-            if n % 10 == 0 or n == len(jobs):
-                print(f"{n}/{len(jobs)} pairs, {time.monotonic() - started:.0f} s", flush=True)
+    started = time.monotonic()
+    results = run_batch(out, jobs, build_pair, options.workers, options.shard_pairs, "pairs")
     decisions = sum(r["n_records"] for r in results)
     stats = {
         "pairs": len(results), "decisions": decisions,
