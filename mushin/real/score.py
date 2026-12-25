@@ -132,7 +132,8 @@ def score(checkpoint: Path, data: Path, batch: int, device: str, limit: int | No
         for i in range(0, len(rows), batch):
             chunk = rows[i: i + batch]
             encoded = [model.backbone.encode(segments(
-                r["record"], cards, frames(r["record"], r["partner"], data, mode), None, results))
+                r["record"], cards, frames(r["record"], r["partner"], data, mode), None, results,
+                model.backbone.object_patches))
                 for r in chunk]
             with torch.no_grad(), autocast(device):
                 predictions = model(model.backbone.collate(encoded),
