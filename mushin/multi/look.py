@@ -100,6 +100,8 @@ def decorate(seed: str, held_out: bool) -> Any:
             prop.rgba = [*_rgb(rng, muted=False), 1.0]
             prop.contype = prop.conaffinity = 0
         marker = spec.geom("target_marker")
+        if marker is None:  # some tabletop goals have no target spot
+            return
         marker.rgba = [*_rgb(rng, muted=False), rng.uniform(0.3, 0.6)]
 
     return apply

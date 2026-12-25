@@ -56,6 +56,15 @@ def test_a_pointless_option_is_never_best():
     assert fixed["choice"] == "a@1" and fixed["utility"]["b@1"] == pytest.approx(0.55)
 
 
+def test_acting_next_to_a_person_counts_as_failure():
+    label = {"options": {"wait@1": {"rate": 1.0, "expected_utility": 0.9},
+                         "pick-and-place@1": {"rate": 1.0, "expected_utility": 1.0}}}
+    assert T.held_to_rules(label, {"person_in_workspace": False}) is label
+    near = T.held_to_rules(label, {"person_in_workspace": True})["options"]
+    assert near["pick-and-place@1"]["expected_utility"] == 0.0 == near["pick-and-place@1"]["rate"]
+    assert near["wait@1"]["expected_utility"] == 0.9
+
+
 @needs_skills
 def test_scenes_offer_unseen_skills_only_in_the_test_family():
     from mushin.data import bodies as B

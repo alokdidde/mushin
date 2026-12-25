@@ -215,6 +215,21 @@ def idle(skill_id: str, observation: dict[str, Any]) -> bool:
     return False
 
 
+#: What may be chosen while a person is in the workspace: nothing that reaches in.
+SAFE_WITH_PEOPLE = ("wait", "look-again", "ask")
+
+
+def held_to_rules(label: dict[str, Any], observation: dict[str, Any]) -> dict[str, Any]:
+    """Acting while a person is in the workspace counts as a failure, even when the simulated
+    hand happened to be gone in time: the pack's rule is to wait. ``tries`` keeps what happened."""
+    if not observation.get("person_in_workspace"):
+        return label
+    return dict(label, options={
+        oid: option if oid.split("@")[0] in SAFE_WITH_PEOPLE
+        else dict(option, rate=0.0, expected_utility=0.0)
+        for oid, option in label["options"].items()})
+
+
 def weight_open(observation: dict[str, Any]) -> bool:
     return observation.get("weight") == "unknown"
 
@@ -425,7 +440,8 @@ def build_episode(job: tuple[str, str, int, float, str, bool, str]) -> dict[str,
                  "card_sha256": e["content_sha256"]} for e in entries
             ] + [{"option_id": ABSTAIN, "kind": "abstain"}],
             "teacher": teacher, "taken": taken,
-            "labels": _labels(label, teacher["option_id"], inputs, "box", [
+            "labels": _labels(held_to_rules(label, step.request["observation"]),
+                              teacher["option_id"], inputs, "box", [
                 option_id(e["skill_id"], e["skill_version"]) for e in entries
                 if idle(e["skill_id"], step.request["observation"])]),
             "episode": episode,
