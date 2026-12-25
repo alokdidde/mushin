@@ -24,10 +24,14 @@ class Encoded:
     image_mask: list[int]
     images: list[Any] = field(default_factory=list)
     tags: list[tuple[tuple[Any, ...], int]] = field(default_factory=list)
+    #: (position of a patch slot, position of the image token it repeats)
+    patches: list[tuple[int, int]] = field(default_factory=list)
 
 
 class Backbone(nn.Module):
     hidden_size: int
+    #: Put the picture's feature at each listed object's position beside its name.
+    object_patches: bool = False
 
     def encode_text(self, text: str) -> list[int]:
         raise NotImplementedError
@@ -36,20 +40,46 @@ class Backbone(nn.Module):
         """Placeholder token IDs for one image and its preprocessed payload."""
         raise NotImplementedError
 
+    def grid(self, payload: Any) -> tuple[int, int]:
+        """Rows and columns of one image's tokens."""
+        raise NotImplementedError
+
     def encode(self, segments: Sequence[Segment]) -> Encoded:
         out = Encoded([], [])
+        grids: dict[str | None, tuple[int, int, int]] = {}
+        slots: list[tuple[int, tuple[str, float, float]]] = []
         for segment in segments:
             if segment.kind == "image":
                 ids, payload = self.encode_image(segment.value)
                 out.images.append(payload)
+                first = len(out.input_ids) + ids.index(self.image_token_id)
+                grids[segment.view] = (first, *self.grid(payload))
                 out.image_mask += [int(i == self.image_token_id) for i in ids]
+            elif segment.kind == "patch":
+                ids = [self.pad_token_id]
+                slots.append((len(out.input_ids), segment.value))
+                out.image_mask.append(0)
             else:
                 ids = self.encode_text(segment.value)
                 out.image_mask += [0] * len(ids)
             out.input_ids += ids
             if segment.tag is not None:
                 out.tags.append((segment.tag, len(out.input_ids) - 1))
+        for slot, (view, u, v) in slots:
+            first, rows, columns = grids[view]
+            row = min(rows - 1, max(0, int(v * rows)))
+            column = min(columns - 1, max(0, int(u * columns)))
+            out.patches.append((slot, first + row * columns + column))
         return out
+
+    @staticmethod
+    def fill_patches(hidden: torch.Tensor, patches: Sequence[tuple[int, int, int]]
+                     ) -> torch.Tensor:
+        """Copy the image features (already in ``hidden``) into their patch slots."""
+        if not patches:
+            return hidden
+        row, slot, source = torch.tensor(patches, device=hidden.device).unbind(1)
+        return hidden.index_put((row, slot), hidden[row, source])
 
     image_token_id: int = -1
 
@@ -63,7 +93,8 @@ class Backbone(nn.Module):
             mask[row, : len(e.input_ids)] = 1
             image_mask[row, : len(e.input_ids)] = torch.tensor(e.image_mask, dtype=torch.int)
         return {"input_ids": ids, "attention_mask": mask, "image_mask": image_mask,
-                "images": [p for e in batch for p in e.images]}
+                "images": [p for e in batch for p in e.images],
+                "patches": [(row, *p) for row, e in enumerate(batch) for p in e.patches]}
 
     pad_token_id: int = 0
 
@@ -107,6 +138,9 @@ class TinyBackbone(Backbone):
         pixels = np.asarray(image.convert("RGB").resize((64, 64)), dtype="float32") / 255.0
         return [self.IMAGE] * self.IMAGE_TOKENS, torch.from_numpy(pixels).permute(2, 0, 1)
 
+    def grid(self, payload: Any) -> tuple[int, int]:
+        return 2, 2
+
     def forward(self, batch: dict[str, Any]) -> torch.Tensor:
         ids = batch["input_ids"]
         hidden = self.embed(ids) + self.position(torch.arange(ids.shape[1], device=ids.device))
@@ -117,6 +151,7 @@ class TinyBackbone(Backbone):
                 batch["image_mask"].bool().unsqueeze(-1).to(hidden.device),
                 features.to(hidden.dtype),
             )
+            hidden = self.fill_patches(hidden, batch["patches"])
         causal = nn.Transformer.generate_square_subsequent_mask(ids.shape[1], device=ids.device)
         padding = (batch["attention_mask"] == 0).to(ids.device)
         causal = causal.to(hidden.dtype)
@@ -184,6 +219,10 @@ class VisionLanguageBackbone(Backbone):
         ids = [self.vision_start] + [self.image_token_id] * count + [self.vision_end]
         return ids, (out["pixel_values"], grid)
 
+    def grid(self, payload: Any) -> tuple[int, int]:
+        _, rows, columns = payload[1].tolist()
+        return rows // self.merge, columns // self.merge
+
     def forward(self, batch: dict[str, Any]) -> torch.Tensor:
         device = next(self.model.parameters()).device
         kwargs: dict[str, Any] = {}
@@ -192,12 +231,21 @@ class VisionLanguageBackbone(Backbone):
             kwargs["pixel_values"] = torch.cat([p for p, _ in batch["images"]]).to(device, dtype)
             kwargs["image_grid_thw"] = torch.stack([g for _, g in batch["images"]]).to(device)
             kwargs["mm_token_type_ids"] = batch["image_mask"].to(device)
-        out = self.model(
-            input_ids=batch["input_ids"].to(device),
-            attention_mask=batch["attention_mask"].to(device),
-            use_cache=False,
-            **kwargs,
-        )
+        def fill(_: nn.Module, args: Any, given: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
+            embeds = self.fill_patches(given["inputs_embeds"], batch["patches"])
+            return args, {**given, "inputs_embeds": embeds}
+
+        # The language model's input is the first place where text and picture features meet.
+        hook = self.model.language_model.register_forward_pre_hook(fill, with_kwargs=True)
+        try:
+            out = self.model(
+                input_ids=batch["input_ids"].to(device),
+                attention_mask=batch["attention_mask"].to(device),
+                use_cache=False,
+                **kwargs,
+            )
+        finally:
+            hook.remove()
         return out.last_hidden_state
 
     def lora(self, rank: int, alpha: int, dropout: float, targets: Sequence[str]) -> None:
@@ -247,6 +295,14 @@ def tiny_qwen35_config() -> Any:
 
 
 def build_backbone(spec: dict[str, Any]) -> Backbone:
+    spec = dict(spec)
+    patches = spec.pop("object_patches", False)
+    backbone = _build(spec)
+    backbone.object_patches = patches
+    return backbone
+
+
+def _build(spec: dict[str, Any]) -> Backbone:
     kind = spec.get("kind", "vlm")
     if kind == "tiny":
         return TinyBackbone(**{k: v for k, v in spec.items() if k != "kind"})

@@ -90,7 +90,9 @@ class MushinPlanner:
             from PIL import Image
 
             images = {k: Image.open(BytesIO(v)) for k, v in images.items() if v is not None}
-        encoded = self.model.backbone.encode(segments(record, cards, images))
+        backbone = self.model.backbone
+        encoded = backbone.encode(
+            segments(record, cards, images, patches=backbone.object_patches))
         layout = layout_from_tags(encoded.tags)
         prediction = self.model(self.model.backbone.collate([encoded]), [layout])[0]
         probs = torch.softmax(prediction.choice.float(), -1)

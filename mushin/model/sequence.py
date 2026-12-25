@@ -22,11 +22,14 @@ ABSTAIN_TEXT = "abstain: do not run any skill now and hand the decision back to 
 
 @dataclass
 class Segment:
-    kind: str  # "text" or "image"
-    value: Any  # text, or a PIL image
+    kind: str  # "text", "image" or "patch"
+    #: Text, a PIL image, or for a patch (camera view, u, v): what that picture shows at that spot.
+    value: Any
     #: Read-out tag of the segment's last token: ("option", oid), ("number", oid, name),
     #: ("enum", oid, name, index) or ("decide",).
     tag: tuple[Any, ...] | None = None
+    #: Camera view of an image.
+    view: str | None = None
 
 
 @dataclass
@@ -74,27 +77,61 @@ def _history_text(history: Sequence[Mapping[str, Any]], with_results: bool) -> s
     return "\n".join(lines)
 
 
+def _patch(record: Mapping[str, Any], images: Mapping[str, Any] | None, name: str
+           ) -> Segment | None:
+    """What the scene camera shows where the observation says the object is."""
+    seen = record["observation"].get("objects")
+    entry = seen.get(name) if isinstance(seen, Mapping) else None
+    spot = entry.get("image") if isinstance(entry, Mapping) else None
+    if not spot or not images or images.get("scene") is None:
+        return None
+    return Segment("patch", ("scene", float(spot[0]), float(spot[1])))
+
+
+def _observation(record: Mapping[str, Any], images: Mapping[str, Any] | None) -> list[Segment]:
+    """The observation text, with each listed object's patch right after its name."""
+    text = _compact(record["observation"])
+    seen = record["observation"].get("objects")
+    out, done = [], 0
+    at = text.find('"objects": ')
+    for name in sorted(seen) if isinstance(seen, Mapping) else ():
+        patch = _patch(record, images, name)
+        if patch is None:
+            continue
+        key = f"{json.dumps(name)}: "
+        at = text.index(key, at) + len(key)
+        out += [Segment("text", text[done:at]), patch]
+        done = at
+    return [*out, Segment("text", text[done:])]
+
+
 def segments(
     record: Mapping[str, Any],
     cards: Mapping[str, Any],
     images: Mapping[str, Any] | None = None,
     rng: random.Random | None = None,
     with_results: bool = False,
+    patches: bool = False,
 ) -> list[Segment]:
     """The record as segments; ``images`` maps ``scene``/``wrist`` to loaded frames.
 
     Tool results of earlier steps are left out by default: uzumaki's decision requests do not
-    carry them yet, so a deployed planner could not see them."""
+    carry them yet, so a deployed planner could not see them.
+
+    ``patches`` puts the picture's own feature at each listed object's image position beside the
+    object's name, in the observation and at its option slot. The position is the one in the
+    observation, so nothing is added to the text."""
     task = cards["tasks"][record["protocol"]]
-    out = [Segment("text", (
-        f"{task['intro']}\nGoal: {record['task']['goal']}\n"
-        f"Observation: {_compact(record['observation'])}\n"
-        f"Recent steps:\n{_history_text(record['history'], with_results)}\n"
-    ))]
+    intro = f"{task['intro']}\nGoal: {record['task']['goal']}\nObservation: "
+    past = f"\nRecent steps:\n{_history_text(record['history'], with_results)}\n"
+    if patches:
+        out = [Segment("text", intro), *_observation(record, images), Segment("text", past)]
+    else:  # one piece, so the tokens are those v0.1 was trained on
+        out = [Segment("text", intro + _compact(record["observation"]) + past)]
     for view in ("scene", "wrist"):
         if images and images.get(view) is not None:
             out.append(Segment("text", f"{view.capitalize()} camera: "))
-            out.append(Segment("image", images[view]))
+            out.append(Segment("image", images[view], view=view))
             out.append(Segment("text", "\n"))
     out.append(Segment("text", "Options:\n"))
     options = list(record["options"])
@@ -114,7 +151,13 @@ def segments(
         for name, spec in (card["input_schema"].get("properties") or {}).items():
             if "enum" in spec:
                 for index, value in enumerate(spec["enum"]):
-                    out.append(Segment("text", f"\n  {name} = {value}", ("enum", oid, name, index)))
+                    tag = ("enum", oid, name, index)
+                    patch = _patch(record, images, value) if patches and name == "object" else None
+                    if patch is None:
+                        out.append(Segment("text", f"\n  {name} = {value}", tag))
+                    else:
+                        out += [Segment("text", f"\n  {name} "), patch,
+                                Segment("text", f"= {value}", tag)]
             elif spec.get("type") in ("number", "integer"):
                 out.append(Segment("text", f"\n  {name} value", ("number", oid, name)))
         out.append(Segment("text", "\n"))

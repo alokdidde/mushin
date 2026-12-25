@@ -140,7 +140,8 @@ def score(checkpoint: Path, data: Path, batch: int, device: str,
         given: list[str] = []
         for i in range(0, len(rows), batch):
             encoded = [model.backbone.encode(segments(
-                r, cards, frames_for(r, t, data, mode), None, results))
+                r, cards, frames_for(r, t, data, mode), None, results,
+                model.backbone.object_patches))
                 for r, t in rows[i: i + batch]]
             with torch.no_grad(), autocast(device):
                 predictions = model(model.backbone.collate(encoded),
@@ -171,7 +172,8 @@ def time_per_decision(model: Any, records: list[dict[str, Any]], cards: dict[str
         for record in records:
             frames = frames_for(record, record, data, "real")
             started = time.perf_counter()
-            encoded = model.backbone.encode(segments(record, cards, frames, None, results))
+            encoded = model.backbone.encode(segments(
+                record, cards, frames, None, results, model.backbone.object_patches))
             with torch.no_grad(), autocast(device):
                 prediction = model(model.backbone.collate([encoded]),
                                    [layout_from_tags(encoded.tags)])[0]
