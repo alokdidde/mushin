@@ -147,3 +147,80 @@ def test_a_killed_worker_loses_only_its_own_job(tmp_path, monkeypatch):
     done = build.run_batch(tmp_path, [1, 2, 3, 4], _job, 2, 2, "jobs", silence_s=20)
     assert sorted(r["number"] for r in done) == [1, 3, 4]
     assert shards == [(0, 2), (1, 1)] and len(build.done_seeds(tmp_path)) == 3
+
+
+def _inputs_text_for(record, cards):
+    from mushin.model.sequence import segments
+
+    images = {v: "x" for v, path in record["frames"].items() if path}
+    return "".join("<picture>" if s.kind == "image" else s.value
+                   for s in segments(record, cards, images, None, True))
+
+
+def test_the_input_check_catches_planted_answers(built):
+    import copy
+
+    from mushin.multi import inputs
+
+    records, cards = built[1]["records"], build.card_set(ROOT)
+    for record in records:
+        assert inputs.text_faults(_inputs_text_for(record, cards), record, cards) == []
+    record = records[0]
+    planted = copy.deepcopy(record)
+    planted["observation"]["objects"]["A"]["colour"] = "teal"
+    assert inputs.text_faults(_inputs_text_for(planted, cards), planted, cards)
+    planted = copy.deepcopy(record)
+    planted["observation"]["held_object"] = "red cube"
+    assert inputs.text_faults(_inputs_text_for(planted, cards), planted, cards)
+    planted = copy.deepcopy(record)
+    planted["observation"]["truth"] = "B"
+    assert inputs.text_faults(_inputs_text_for(planted, cards), planted, cards)
+    extra = _inputs_text_for(record, cards).replace("Options:", "Answer: B\nOptions:", 1)
+    assert inputs.text_faults(extra, record, cards)
+
+
+def test_the_input_check_catches_blank_and_swapped_pictures(tmp_path):
+    import numpy as np
+    from PIL import Image
+
+    from mushin.multi import inputs
+
+    rng = np.random.default_rng(0)
+    twins = [rng.integers(0, 255, (32, 32, 3), np.uint8) for _ in range(2)]
+    rows = []
+    for i, pixels in enumerate(twins):
+        Image.fromarray(pixels).save(tmp_path / f"{i}.png")
+        rows.append({"frames": {"scene": f"{i}.png", "wrist": None},
+                     "faults": {"scene": {"disturbance": {"name": None}}}})
+    assert inputs.picture_faults({"scene": twins[0]}, rows[0], tmp_path, rows[1]) == []
+    assert inputs.picture_faults({"scene": twins[1]}, rows[0], tmp_path, rows[1])
+    assert inputs.picture_faults({"scene": np.zeros_like(twins[0])}, rows[0], tmp_path, rows[1])
+
+
+def test_twins_get_the_same_target_mark():
+    import mujoco
+
+    from mushin.multi.look import decorate
+
+    sizes = []
+    for box in (0.02, 0.07):  # uzumaki draws the mark as big as the right object
+        spec = mujoco.MjSpec()
+        for name, size in (("table", 0.3), ("floor", 1.0), ("target_marker", box)):
+            geom = spec.worldbody.add_geom()
+            geom.name, geom.size = name, [size, size, 0.001]
+            geom.type = mujoco.mjtGeom.mjGEOM_BOX
+        decorate(f"{PREFIX}multi-so101-1", False)(spec)
+        sizes.append(tuple(spec.geom("target_marker").size))
+    assert sizes[0] == sizes[1]
+
+
+def test_differences_away_from_the_objects_are_counted():
+    import numpy as np
+
+    from mushin.multi.inputs import stray_pixels
+
+    a = np.zeros((100, 100, 3), np.uint8)
+    near, far = a.copy(), a.copy()
+    near[45:55, 45:55], far[:6, :6] = 255, 255
+    rows = ({"faults": {"truth": {"uv": {"A": [0.5, 0.5]}}}},) * 2
+    assert stray_pixels(a, near, rows) == 0 and stray_pixels(a, far, rows) == 36

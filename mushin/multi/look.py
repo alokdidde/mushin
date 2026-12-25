@@ -103,6 +103,9 @@ def decorate(seed: str, held_out: bool) -> Any:
         if marker is None:  # some tabletop goals have no target spot
             return
         marker.rgba = [*_rgb(rng, muted=False), rng.uniform(0.3, 0.6)]
+        # uzumaki draws it as big as the object that belongs there, which would name the object.
+        # Twins share this seed, so both get the same mark.
+        marker.size = [rng.uniform(0.012, 0.036)] * 2 + [0.0005]
 
     return apply
 

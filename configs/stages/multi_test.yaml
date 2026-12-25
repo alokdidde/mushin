@@ -18,4 +18,4 @@ max_hours: 2
 disk_gb: 20
 budget_usd: 1
 secrets: [HF_TOKEN]
-env: {MUSHIN_OUT_REPO: alokdidde/mushin-multi-test, MUSHIN_OUT_REPO_TYPE: dataset, MUSHIN_RESUME: 1}
+env: {MUSHIN_OUT_REPO: alokdidde/mushin-multi-pilot-test, MUSHIN_OUT_REPO_TYPE: dataset, MUSHIN_RESUME: 1}

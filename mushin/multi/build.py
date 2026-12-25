@@ -531,6 +531,24 @@ def run_batch(out: Path, jobs: list[Any], build: Any, workers: int, shard_size: 
     return results
 
 
+def card_set(root: str) -> dict[str, Any]:
+    """Every task and skill card a record of this protocol can point to."""
+    from uzumaki import planner
+
+    card = planner.PICK_PLACE_CARD
+    cards: dict[str, Any] = {"skills": {}, "tasks": {S.PROTOCOL: {
+        "intro": S.INTRO, "goal": "", "eligibility_rule": card.eligibility_rule,
+        "observation_fields": ["gripper_state", "held_object", "objects", "target_pose"]}}}
+    offers = [(n, without) for n in range(2, len(S.IDS) + 1)
+              for without in (None, "pick-object", "pick-and-place-object")]
+    for count, without in offers:
+        snapshot = S.snapshot(count, root, without)
+        for skill in snapshot.eligible("pick-place-v1"):
+            cards["skills"][skill.sha256] = planner._skill_card(snapshot, skill.skill_id,
+                                                                skill.skill_version)
+    return cards
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m mushin.multi.build", description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
@@ -554,19 +572,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"several-object scenes cover the pick-place arms only: {S.ARM_BODIES}")
     out: Path = options.out
     (out / "images").mkdir(parents=True, exist_ok=True)
-    from uzumaki import planner
-
-    card = planner.PICK_PLACE_CARD
-    cards: dict[str, Any] = {"skills": {}, "tasks": {S.PROTOCOL: {
-        "intro": S.INTRO, "goal": "", "eligibility_rule": card.eligibility_rule,
-        "observation_fields": ["gripper_state", "held_object", "objects", "target_pose"]}}}
-    offers = [(n, without) for n in range(2, len(S.IDS) + 1)
-              for without in (None, "pick-object", "pick-and-place-object")]
-    for count, without in offers:
-        snapshot = S.snapshot(count, root, without)
-        for skill in snapshot.eligible("pick-place-v1"):
-            cards["skills"][skill.sha256] = planner._skill_card(snapshot, skill.skill_id,
-                                                                skill.skill_version)
+    cards = card_set(root)
     (out / "cards.json").write_text(json.dumps(cards, indent=1, sort_keys=True))
     done = done_seeds(out)
     from mushin.data.generate import episode_seed
