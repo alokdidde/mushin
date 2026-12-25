@@ -1,5 +1,6 @@
-# Several-object twin pairs (mushin.multi.build) on a CPU pod. The first 640 pairs (2,500
-# decisions) fed test 2 and are the smallest of test 3's nested sets; 2,650 pairs give 10,000.
+# Several-object twin pairs (mushin.multi.build) on a CPU pod. 2,650 pairs give about 10,000
+# decisions, the largest of test 3's nested sets. Not mushin-multi-v1: its target marks were drawn
+# at the size of the right object.
 # Raise --pairs and work_units to extend the same set: finished shards are kept (MUSHIN_RESUME).
 name: multi-data
 image: runpod/base:1.0.2-ubuntu2404
@@ -7,8 +8,8 @@ extras: sim,dev
 resources:
   min_gpu_gb: 0
   min_vcpus: 16
-  core_hours_per_unit: 5.5
-work_units: 7.8              # thousands of decisions
+  core_hours_per_unit: 4
+work_units: 10              # thousands of decisions
 command: >-
   MUJOCO_GL=egl python -m mushin.multi.build --out data/multi --pairs 2650 --workers $(( $(nproc) - 2 )) --shard-pairs 80
 out_dir: data/multi
@@ -16,4 +17,4 @@ max_hours: 5
 disk_gb: 20
 budget_usd: 3
 secrets: [HF_TOKEN]
-env: {MUSHIN_OUT_REPO: alokdidde/mushin-multi-v1, MUSHIN_OUT_REPO_TYPE: dataset, MUSHIN_RESUME: 1}
+env: {MUSHIN_OUT_REPO: alokdidde/mushin-multi-pilot, MUSHIN_OUT_REPO_TYPE: dataset, MUSHIN_RESUME: 1}
