@@ -47,6 +47,9 @@ BLANK_STD = 3.0
 #: Twins may differ this near an object (fraction of the width: it, its shadow, its reflection);
 #: elsewhere, at most this many pixels by more than the noise.
 NEAR_OBJECT, STRAY_PIXELS, NOISE = 0.14, 20, 30
+#: Long shadows and reflections on the robot reach further in about 2% of pairs; the target mark
+#: that gave answers away did in 16%.
+STRAY_SHARE = 0.05
 
 
 def model_reader(name: str) -> Any:
@@ -148,9 +151,9 @@ def picture_faults(shown: dict[str, np.ndarray], record: dict[str, Any], data: P
             found.append(f"the {view} picture is blank")
         if far(view, record) > SAME_PICTURE:
             found.append(f"the {view} picture isn't this record's")
-    if other and "scene" in shown and other["frames"]["scene"] \
-            and far("scene", record) >= far("scene", other):
-        found.append("the scene picture is as close to the twin's as to its own")
+    both = [v for v in shown if other and other["frames"].get(v)]
+    if both and sum(far(v, record) for v in both) >= sum(far(v, other) for v in both):
+        found.append("the pictures are as close to the twin's as to their own")
     return found
 
 
@@ -170,7 +173,7 @@ def check(data: Path, reader: Any, sample: int, results: bool, seed: int = 0,
     faults: Counter[str] = Counter()
     texts: dict[str, str] = {}
     scenes: dict[str, np.ndarray] = {}
-    pictures = missing = 0
+    pictures = missing = compared = stray = 0
     for record, other in rows:
         example = make_example(record, cards, reader, data, None, True, results)
         text = text_of(reader, example.encoded)
@@ -189,8 +192,9 @@ def check(data: Path, reader: Any, sample: int, results: bool, seed: int = 0,
                 seen = scenes.pop(record["seed"], None)
                 if seen is None:
                     scenes[record["seed"]] = shown["scene"]
-                elif stray_pixels(seen, shown["scene"], (record, other)) > STRAY_PIXELS:
-                    found.append("twins' pictures differ away from the objects")
+                else:
+                    compared += 1
+                    stray += stray_pixels(seen, shown["scene"], (record, other)) > STRAY_PIXELS
         faults.update(found)
         if show is not None and other is not None and len(texts) <= 2:
             from PIL import Image
@@ -202,7 +206,9 @@ def check(data: Path, reader: Any, sample: int, results: bool, seed: int = 0,
                 f"{pairs.right_answer(record)}\n")
             for view, image in shown.items():
                 Image.fromarray(image).save(show / f"{name}-{view}.png")
-    return {"checked": len(rows), "first_decisions": 2 * len(twins), "pictures": pictures,
+    if stray > STRAY_SHARE * compared:
+        faults["twins' pictures differ away from the objects"] = stray
+    return {"checked": len(rows), "pairs_compared": compared, "pairs_with_stray_pixels": stray, "first_decisions": 2 * len(twins), "pictures": pictures,
             "missing_pictures": missing, "faults": dict(faults),
             "test_looks": sum(f"-{TEST_FAMILY}-" in r["seed"] for r, _ in rows)}
 
