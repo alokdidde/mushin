@@ -28,6 +28,7 @@ from typing import Any
 
 import numpy as np
 
+from mushin.model.sequence import POINTING_INTRO
 from mushin.multi import pairs
 from mushin.multi.scene import TEST_FAMILY
 
@@ -52,7 +53,8 @@ NEAR_OBJECT, STRAY_PIXELS, NOISE = 0.14, 20, 30
 STRAY_SHARE = 0.05
 
 
-def model_reader(name: str, image_side: int | None = None, patches: bool = False) -> Any:
+def model_reader(name: str, image_side: int | None = None, patches: bool = False,
+                 pointing: bool = False) -> Any:
     """The model's own encoder without its weights."""
     from transformers import AutoConfig, AutoProcessor
 
@@ -65,6 +67,7 @@ def model_reader(name: str, image_side: int | None = None, patches: bool = False
         "image_token_id": config.image_token_id, "vision_start": config.vision_start_token_id,
         "vision_end": config.vision_end_token_id, "merge": config.vision_config.spatial_merge_size,
         "image_side": image_side, "object_patches": patches,
+        "pointing": pointing,
         "pad_token_id": processor.tokenizer.pad_token_id,
     })
     return reader
@@ -96,22 +99,28 @@ def picture_of(reader: Any, payload: Any) -> np.ndarray:
     return (image * 255).round().clip(0, 255).astype(np.uint8)
 
 
-def text_faults(text: str, record: dict[str, Any], cards: dict[str, Any]) -> list[str]:
+def text_faults(text: str, record: dict[str, Any], cards: dict[str, Any],
+                pointing: bool = False) -> list[str]:
+    """What the text should not hold. A pointing model may see no object ID or position either."""
     task = cards["tasks"][record["protocol"]]
     head, _, options = text.partition("Options:\n")
+    intro = POINTING_INTRO if pointing else task["intro"]
     match = re.fullmatch(
-        re.escape(f"{task['intro']}\nGoal: {record['task']['goal']}\n")
+        re.escape(f"{intro}\nGoal: {record['task']['goal']}\n")
         + r"Observation: (?P<seen>.*)\nRecent steps:\n(?P<past>(?:.|\n)*?)\n"
         r"(?:Scene camera: <picture>\n)?(?:Wrist camera: <picture>\n)?", head)
     if match is None:
         return ["the text has a part it should not have"]
     found = []
     seen = json.loads(match["seen"])
-    extra = set(seen) - OBSERVATION
-    extra |= {k for o in seen["objects"].values() for k in set(o) - OBJECT}
+    extra = set(seen) - (OBSERVATION - {"objects"} if pointing else OBSERVATION)
+    extra |= {k for o in seen.get("objects", {}).values() for k in set(o) - OBJECT}
     extra |= set(seen["target_pose"]) - POSE
     if extra:
         found.append(f"unexpected observation fields {sorted(extra)}")
+    if pointing and (seen.get("held_object") not in (None, "yes")
+                     or re.search(r"\b[A-F]\b", match["seen"] + match["past"] + options)):
+        found.append("an object's ID is in the text")
     if not HISTORY.fullmatch(match["past"]):
         found.append(f"unexpected history: {match['past'][:80]!r}")
     for given in re.findall(r"\{[^{}]*\}", match["past"]):
@@ -212,7 +221,8 @@ def check(data: Path, reader: Any, sample: int, results: bool, seed: int = 0,
         shown = {v: picture_of(reader, payload)
                  for v, payload in zip(views, example.encoded.images, strict=True)}
         pictures, missing = pictures + len(shown), missing + 2 - len(shown)
-        found = text_faults(plain, record, cards) + picture_faults(shown, record, data, other)
+        found = text_faults(plain, record, cards, reader.pointing)
+        found += picture_faults(shown, record, data, other)
         if len(shown) != text.count("<picture>"):
             found.append("pictures and their places in the text don't match")
         found += patch_faults(reader, example.encoded, text, record)
@@ -258,7 +268,8 @@ def main(argv: list[str] | None = None) -> int:
     config = load_config(options.config)
     report = check(options.data, model_reader(
         config["backbone"]["name"], config["backbone"].get("image_side"),
-        config["backbone"].get("object_patches", False)), options.sample,
+        config["backbone"].get("object_patches", False),
+        config["backbone"].get("pointing", False)), options.sample,
                    config["data"].get("with_results", False), show=options.show)
     print(json.dumps(report, indent=1))
     return int(bool(report["faults"]))

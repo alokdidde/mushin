@@ -26,6 +26,9 @@ from mushin.schema import ABSTAIN
 
 MODES = ("real", "blank", "swapped")
 NONE = "none"
+#: A point on nothing: never the right answer, even when stopping is.
+MISSED = "elsewhere"
+POINT_TOKENS = 1.5
 
 
 def right_answer(record: dict[str, Any]) -> str:
@@ -87,6 +90,17 @@ def frames_for(record: dict[str, Any], twin: dict[str, Any], data: Path, mode: s
     return out
 
 
+def pointed_at(prediction: Any, record: dict[str, Any]) -> str:
+    """The object nearest to the point, if the point is within about one token of it."""
+    rows, columns = prediction.grid
+    row, column = divmod(int(prediction.point[:-1].argmax()), columns)
+    x, y = (column + 0.5) / columns, (row + 0.5) / rows
+    away = {name: max(abs(u - x) * columns, abs(v - y) * rows)
+            for name, (u, v) in record["faults"]["truth"]["uv"].items()}
+    nearest = min(away, key=away.get)
+    return nearest if away[nearest] <= POINT_TOKENS else MISSED
+
+
 def answer(prediction: Any, cards: dict[str, Any], record: dict[str, Any]) -> str:
     best = int(prediction.choice.argmax())
     chosen = prediction.option_ids[best]
@@ -94,6 +108,8 @@ def answer(prediction: Any, cards: dict[str, Any], record: dict[str, Any]) -> st
         return NONE
     sha = next(o["card_sha256"] for o in record["options"] if o["option_id"] == chosen)
     schema = cards["skills"][sha]["input_schema"]["properties"]
+    if prediction.point is not None and "object" in schema:
+        return pointed_at(prediction, record)
     for at, name, logits in prediction.enums:
         if at == best and name == "object":
             return str(schema["object"]["enum"][int(logits.argmax())])
@@ -141,7 +157,7 @@ def score(checkpoint: Path, data: Path, batch: int, device: str,
         for i in range(0, len(rows), batch):
             encoded = [model.backbone.encode(segments(
                 r, cards, frames_for(r, t, data, mode), None, results,
-                model.backbone.object_patches))
+                model.backbone.object_patches, model.backbone.pointing))
                 for r, t in rows[i: i + batch]]
             with torch.no_grad(), autocast(device):
                 predictions = model(model.backbone.collate(encoded),
@@ -173,7 +189,8 @@ def time_per_decision(model: Any, records: list[dict[str, Any]], cards: dict[str
             frames = frames_for(record, record, data, "real")
             started = time.perf_counter()
             encoded = model.backbone.encode(segments(
-                record, cards, frames, None, results, model.backbone.object_patches))
+                record, cards, frames, None, results, model.backbone.object_patches,
+                model.backbone.pointing))
             with torch.no_grad(), autocast(device):
                 prediction = model(model.backbone.collate([encoded]),
                                    [layout_from_tags(encoded.tags)])[0]

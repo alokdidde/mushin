@@ -57,11 +57,16 @@ def evaluate(model: MushinModel, loader: Any, device: str) -> dict[str, Any]:
     model.eval()
     probs, hard, soft, s_probs, s_labels = [], [], [], [], []
     params_right, params_total = 0, 0
+    points: list[bool] = []
     for batch, examples in loader:
         with autocast(device):
             predictions = model(batch, [e.layout for e in examples])
         for p, e in zip(predictions, examples, strict=True):
             t = e.targets
+            if p.point is not None and t.point is not None:
+                points.append(bool(t.point[int(p.point.argmax())]))
+            if not p.option_ids:
+                continue
             probs.append(torch.softmax(p.choice.float(), -1).tolist())
             hard.append(t.hard)
             soft.append(t.soft.tolist())
@@ -78,6 +83,7 @@ def evaluate(model: MushinModel, loader: Any, device: str) -> dict[str, Any]:
         "choice": choice_metrics(probs, hard, soft),
         "success": success_metrics(s_probs, s_labels),
         "params_accuracy": params_right / params_total if params_total else math.nan,
+        "point_accuracy": sum(points) / len(points) if points else math.nan,
     }
 
 

@@ -17,6 +17,10 @@ from typing import Any
 
 from mushin.schema import ABSTAIN
 
+#: What a pointing model reads instead of the object list.
+POINTING_INTRO = (
+    "You are the planner of a robot-arm harness for a tabletop task. Find the object the goal "
+    "names in the scene picture.")
 ABSTAIN_TEXT = "abstain: do not run any skill now and hand the decision back to the harness."
 
 
@@ -27,7 +31,8 @@ class Segment:
     value: Any
     #: Read-out tag of the segment's last token: ("option", oid), ("number", oid, name),
     #: ("enum", oid, name, index), ("goal",), ("look", oid, name, index) for a patch, or
-    #: ("decide",).
+    #: ("decide",). An option that takes an object the model points at has a third entry, True;
+    #: ("scene", first, rows, columns) marks the scene picture's own tokens.
     tag: tuple[Any, ...] | None = None
     #: Camera view of an image.
     view: str | None = None
@@ -48,6 +53,10 @@ class Layout:
     goal: int | None = None
     #: (option index, parameter name) -> {enum index: position of that object's patch}
     looks: dict[tuple[int, str], dict[int, int]] = field(default_factory=dict)
+    #: Options that act on the object the model points at.
+    pointed: list[int] = field(default_factory=list)
+    #: (first token, rows, columns) of the scene picture.
+    scene: tuple[int, int, int] | None = None
 
 
 def _compact(value: Any) -> str:
@@ -80,6 +89,24 @@ def _history_text(history: Sequence[Mapping[str, Any]], with_results: bool) -> s
             line += f" -> {results}"
         lines.append(line)
     return "\n".join(lines)
+
+
+def _without_objects(record: Mapping[str, Any]) -> dict[str, Any]:
+    """The record as a robot without an object finder has it: no object IDs or positions, only
+    whether something is held."""
+    seen = {k: v for k, v in record["observation"].items() if k != "objects"}
+    if "held_object" in seen:
+        seen["held_object"] = "yes" if seen["held_object"] else None
+    past = [{**h, "parameters": {k: v for k, v in (h["parameters"] or {}).items() if k != "object"}}
+            for h in record["history"]]
+    return {**record, "observation": seen, "history": past}
+
+
+def photo_segments(goal: str, image: Any) -> list[Segment]:
+    """A request and one picture: no robot state, no object list and no skills."""
+    return [Segment("text", f"{POINTING_INTRO}\nGoal: {goal}", ("goal",)),
+            Segment("text", "\nScene camera: "),
+            Segment("image", image, ("scene",), view="scene")]
 
 
 def _patch(record: Mapping[str, Any], images: Mapping[str, Any] | None, name: str
@@ -117,6 +144,7 @@ def segments(
     rng: random.Random | None = None,
     with_results: bool = False,
     patches: bool = False,
+    pointing: bool = False,
 ) -> list[Segment]:
     """The record as segments; ``images`` maps ``scene``/``wrist`` to loaded frames.
 
@@ -125,11 +153,16 @@ def segments(
 
     ``patches`` puts the picture's own feature at each listed object's image position beside the
     object's name, in the observation and at its option slot. The position is the one in the
-    observation, so nothing is added to the text."""
+    observation, so nothing is added to the text.
+
+    ``pointing`` leaves every object ID and position out: the model finds the object in the scene
+    picture itself (``Prediction.point``)."""
     task = cards["tasks"][record["protocol"]]
-    intro = f"{task['intro']}\nGoal: {record['task']['goal']}"
+    if pointing:
+        record = _without_objects(record)
+    intro = f"{POINTING_INTRO if pointing else task['intro']}\nGoal: {record['task']['goal']}"
     past = f"\nRecent steps:\n{_history_text(record['history'], with_results)}\n"
-    if patches:
+    if patches or pointing:
         out = [Segment("text", intro, ("goal",)), Segment("text", "\nObservation: "),
                *_observation(record, images), Segment("text", past)]
     else:  # one piece, so the tokens are those v0.1 was trained on
@@ -138,7 +171,8 @@ def segments(
     for view in ("scene", "wrist"):
         if images and images.get(view) is not None:
             out.append(Segment("text", f"{view.capitalize()} camera: "))
-            out.append(Segment("image", images[view], view=view))
+            out.append(Segment(
+                "image", images[view], ("scene",) if pointing and view == "scene" else None, view))
             out.append(Segment("text", "\n"))
     out.append(Segment("text", "Options:\n"))
     options = list(record["options"])
@@ -151,11 +185,16 @@ def segments(
             out.append(Segment("text", "\n"))
             continue
         card = cards["skills"][option["card_sha256"]]
+        schema, tag = card["input_schema"], ("option", oid)
+        if pointing and "object" in (schema.get("properties") or {}):
+            schema = {**schema, "properties": {
+                k: v for k, v in schema["properties"].items() if k != "object"}}
+            tag = ("option", oid, True)
         out.append(Segment("text", (
             f"* {oid}: {card['instructions']} Applies when: {card['applies_when']} "
-            f"Inputs: {_inputs_text(card['input_schema'])}."
-        ), ("option", oid)))
-        for name, spec in (card["input_schema"].get("properties") or {}).items():
+            f"Inputs: {_inputs_text(schema)}."
+        ), tag))
+        for name, spec in (schema.get("properties") or {}).items():
             if "enum" in spec:
                 for index, value in enumerate(spec["enum"]):
                     tag = ("enum", oid, name, index)
@@ -181,6 +220,8 @@ def layout_from_tags(tags: Sequence[tuple[tuple[Any, ...], int]]) -> Layout:
     for tag, position in tags:
         if tag[0] == "option":
             index_of[tag[1]] = len(layout.options)
+            if len(tag) > 2:
+                layout.pointed.append(len(layout.options))
             layout.options.append(position)
             layout.option_ids.append(tag[1])
         elif tag[0] == "number":
@@ -189,6 +230,8 @@ def layout_from_tags(tags: Sequence[tuple[tuple[Any, ...], int]]) -> Layout:
             enum_slots.setdefault((tag[1], tag[2]), []).append((tag[3], position))
         elif tag[0] == "look":
             layout.looks.setdefault((index_of[tag[1]], tag[2]), {})[tag[3]] = position
+        elif tag[0] == "scene":
+            layout.scene = tag[1:]
         elif tag[0] == "goal":
             layout.goal = position
         elif tag[0] == "decide":

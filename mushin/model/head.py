@@ -7,7 +7,8 @@
 - enums: dot product between a parameter query and each value's slot;
 - match (only with ``object_patches``): the request against what the camera shows at each object,
   added to that object's enum logit. How well the best object fits is added to the option's
-  choice logit, so a request nothing fits leaves abstaining ahead.
+  choice logit, so a request nothing fits leaves abstaining ahead;
+- point (only with ``pointing``): the same match against every token of the scene picture.
 
 The scores do not depend on the order options are listed in except through the backbone's
 context, and options are shuffled in training.
@@ -33,6 +34,9 @@ class Prediction:
     success: torch.Tensor  # [n_options] logits (the abstain entry is unused)
     numbers: list[tuple[int, str, torch.Tensor]]  # (option index, name, [bins] logits)
     enums: list[tuple[int, str, torch.Tensor]]  # (option index, name, [values] logits)
+    #: Pointing: [scene tokens + 1] logits, row by row, the last one for "nothing fits".
+    point: torch.Tensor | None = None
+    grid: tuple[int, int] | None = None  # rows and columns of the scene tokens
 
 
 class ObjectMatch(nn.Module):
@@ -49,10 +53,10 @@ class ObjectMatch(nn.Module):
         self.none = nn.Sequential(nn.LayerNorm(hidden_size), nn.Linear(hidden_size, 1))
 
     def forward(self, goal: torch.Tensor, looks: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """[looks] scores, and the score of "nothing fits"."""
         looks = self.look(looks.float())
         keys = self.key(torch.cat([looks, looks - looks.mean(0)], -1))
-        scores = scaled_dot(self.query(goal.float()), keys)
-        return scores, scores.logsumexp(0) - self.none(goal.float()).squeeze(-1)
+        return scaled_dot(self.query(goal.float()), keys), self.none(goal.float()).squeeze(-1)
 
 
 class DecisionHead(nn.Module):
@@ -72,8 +76,17 @@ class DecisionHead(nn.Module):
         self.register_buffer("success_temperature", torch.ones(()))
 
     def forward(self, hidden: torch.Tensor, layout: Layout,
-                looks: dict[int, torch.Tensor] | None = None) -> Prediction:
-        """``looks`` maps a patch slot's position to its picture feature."""
+                looks: dict[int, torch.Tensor] | None = None,
+                scene: torch.Tensor | None = None) -> Prediction:
+        """``looks`` maps a patch slot's position to its picture feature; ``scene`` holds the
+        scene picture's features."""
+        point = None
+        if self.match is not None and scene is not None and layout.scene is not None:
+            scores, none = self.match(hidden[layout.goal], scene)
+            point = torch.cat([scores, none[None]])
+        if not layout.options:  # a photo with a request and nothing to choose from
+            empty = hidden.new_zeros(0, dtype=torch.float32)
+            return Prediction([], empty, empty, [], [], point, layout.scene and layout.scene[1:])
         h = self.norm(hidden.float())
         options = h[layout.options]
         choice = scaled_dot(self.decide(h[layout.decide]), self.option(options))
@@ -89,15 +102,21 @@ class DecisionHead(nn.Module):
                 slots = layout.looks.get((o, name))
                 if not slots:
                     continue
-                scores, fit = self.match(hidden[layout.goal],
+                scores, none = self.match(hidden[layout.goal],
                                          torch.stack([looks[p] for p in slots.values()]))
                 at = torch.tensor(list(slots), device=logits.device)
                 enums[n] = (o, name, logits.index_add(0, at, scores.to(logits.dtype)))
+                fit = scores.logsumexp(0) - none
                 fits = fits.index_add(0, torch.tensor([o], device=fits.device),
                                       fit[None].to(fits.dtype))
             choice = choice + fits
+        if point is not None and layout.pointed:
+            fits = torch.zeros_like(choice)
+            fits[layout.pointed] = (point[:-1].logsumexp(0) - point[-1]).to(fits.dtype)
+            choice = choice + fits
         return Prediction(layout.option_ids, choice / self.choice_temperature,
-                          success / self.success_temperature, numbers, enums)
+                          success / self.success_temperature, numbers, enums,
+                          point, layout.scene and layout.scene[1:])
 
 
 class MushinModel(nn.Module):
@@ -105,14 +124,16 @@ class MushinModel(nn.Module):
         super().__init__()
         self.backbone = backbone
         self.head = DecisionHead(backbone.hidden_size, head_width,
-                                 match=backbone.object_patches)
+                                 match=backbone.object_patches or backbone.pointing)
 
     def forward(self, batch: dict[str, Any], layouts: list[Layout]) -> list[Prediction]:
         hidden = self.backbone(batch)
         looks: list[dict[int, torch.Tensor]] = [{} for _ in layouts]
         for (row, slot, _), look in zip(batch["patches"], batch.get("looks", ()), strict=False):
             looks[row][slot] = look
-        return [self.head(hidden[row], layout, looks[row]) for row, layout in enumerate(layouts)]
+        scenes = batch.get("scene_looks") or [None] * len(layouts)
+        return [self.head(hidden[row], layout, looks[row], scenes[row])
+                for row, layout in enumerate(layouts)]
 
     def trainable_state(self) -> dict[str, torch.Tensor]:
         """Only what training changes (head, LoRA, connector), for small checkpoints."""

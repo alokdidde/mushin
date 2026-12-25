@@ -1,0 +1,27 @@
+# Pointing check (v0.2 plan): the 10,000-decision camera pilot again, but the model gets no object
+# IDs or positions and finds the object in the scene picture. Not started: waits for Alok's choice.
+name: multi-pointing-10000
+image: runpod/base:1.0.2-cuda1281-ubuntu2404
+extras: train,gpu
+allow_spot: false
+resources: {min_gpu_gb: 24, min_vcpus: 8, est_hours_per_unit: 2.0}   # unit: 3,750 updates + scoring
+work_units: 1
+command: >-
+  python -m mushin.multi.relabel data/multi &&
+  hf download alokdidde/mushin-multi-pilot-test --repo-type dataset --local-dir data/multi_test &&
+  python -m mushin.multi.relabel data/multi_test &&
+  python -m mushin.multi.inputs data/multi --config configs/multi_pointing.yaml --sample 800 &&
+  python -m mushin.multi.inputs data/multi_test --config configs/multi_pointing.yaml --sample 800 &&
+  hf download alokdidde/mushin-runs --include "sft-warmup/*" --local-dir runs_in &&
+  mkdir -p runs/qwen35_08b_warmup &&
+  cp runs_in/sft-warmup/qwen35_08b_warmup/checkpoint.pt runs/qwen35_08b_warmup/ &&
+  python -m mushin.train.sft --config configs/multi_pointing.yaml --set data.limit=$LIMIT &&
+  rm -r runs/qwen35_08b_warmup &&
+  python -m mushin.multi.pairs score --checkpoint runs/multi_pointing/checkpoint.pt --data data/multi_test --out runs/multi_pointing/pairs.json
+out_dir: runs
+max_hours: 4
+disk_gb: 40
+budget_usd: 4
+secrets: [HF_TOKEN]
+env: {LIMIT: 10000, MUSHIN_DATA_REPO: alokdidde/mushin-multi-pilot, MUSHIN_DATA_DIR: data/multi,
+      MUSHIN_OUT_REPO: alokdidde/mushin-runs, MUSHIN_OUT_PREFIX: multi-pointing-10000}

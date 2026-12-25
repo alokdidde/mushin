@@ -160,3 +160,58 @@ def test_object_patches_repeat_the_picture_at_each_object(kind):
     assert model.head.match.none[1].weight.grad.abs().sum() > 0
     # No picture, no patch: nothing stands in for what the camera did not see.
     assert not any(s.kind == "patch" for s in segments(record, cards, None, patches=True))
+
+
+@pytest.mark.parametrize("kind", ["tiny", "tiny_qwen35"])
+def test_pointing_reads_no_object_list_and_learns_from_records_and_photos(tmp_path, kind):
+    from PIL import Image
+
+    from mushin.model.head import MushinModel
+    from mushin.multi.pairs import MISSED, answer
+    from mushin.train.data import collate, make_example
+    from mushin.train.losses import decision_loss
+
+    Image.effect_noise((64, 64), 90).convert("RGB").save(tmp_path / "scene.png")
+    outcome = {"success": True}
+    record = {
+        "record_id": "r", "protocol": "t", "task": {"goal": "Pick the red one."},
+        "history": [{"step": 0, "option_id": "pick", "parameters": {"object": "B"},
+                     "tool_results": []}],
+        "observation": {"held_object": None, "objects": {
+            "A": {"image": [0.1, 0.9], "x_m": 0.1}, "B": {"image": [0.9, 0.1], "x_m": 0.2}}},
+        "options": [{"option_id": "pick", "card_sha256": "c", "kind": "skill"},
+                    {"option_id": "abstain", "kind": "abstain"}],
+        "frames": {"scene": "scene.png", "wrist": None},
+        "faults": {"truth": {"named_object": "B", "held": None, "visible_px": {"scene": {"B": 90}},
+                             "uv": {"A": [0.1, 0.9], "B": [0.9, 0.1]}}},
+        "labels": {"choice": "pick", "choice_soft": {"pick": 0.9, "abstain": 0.1}, "params": {},
+                   "option_outcomes": {"pick": outcome, "abstain": {"success": None}}},
+    }
+    cards = {"tasks": {"t": {"intro": "Objects are listed by id."}}, "skills": {"c": {
+        "instructions": "Pick.", "applies_when": "Always.",
+        "input_schema": {"properties": {"object": {"enum": ["A", "B"]}}}}}}
+    photo = {"record_id": "p", "photo": "scene.png", "goal": "the dog",
+             "boxes": [[0.0, 0.0, 0.5, 0.5]]}
+    backbone = build_backbone({"kind": kind, "pointing": True})
+    model = MushinModel(backbone)
+    examples = [make_example(r, cards, backbone, tmp_path) for r in (record, photo)]
+    if kind == "tiny":
+        text = "".join(chr(i - 4) for i in examples[0].encoded.input_ids if i >= 4)
+        assert '"objects"' not in text and '"B"' not in text and "x_m" not in text
+    assert examples[0].targets.point.tolist() == [False, True, False, False, False]
+    assert examples[1].targets.point.tolist() == [True, False, False, False, False]
+    batch, _ = collate(backbone)(examples)
+    predictions = model(batch, [e.layout for e in examples])
+    assert [len(p.point) for p in predictions] == [5, 5] and predictions[1].option_ids == []
+    loss, parts = decision_loss(predictions, [e.targets for e in examples])
+    loss.backward()
+    assert parts["point"] > 0 and model.head.match.key.weight.grad.abs().sum() > 0
+
+    chosen = predictions[0]
+    chosen.choice = torch.tensor([1.0, 0.0])
+    for token, wanted in ((1, "B"), (2, "A"), (0, MISSED)):
+        chosen.point = torch.nn.functional.one_hot(torch.tensor(token), 5).float()
+        record["faults"]["truth"]["uv"] = {"A": [0.25, 0.75], "B": [0.75, 0.25]}
+        if wanted == MISSED:
+            record["faults"]["truth"]["uv"] = {"B": [3.0, 3.0]}
+        assert answer(chosen, cards, record) == wanted

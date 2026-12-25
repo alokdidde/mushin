@@ -26,12 +26,16 @@ class Encoded:
     tags: list[tuple[tuple[Any, ...], int]] = field(default_factory=list)
     #: (position of a patch slot, position of the image token it repeats)
     patches: list[tuple[int, int]] = field(default_factory=list)
+    #: (first position, number) of the scene picture's tokens, for a model that points
+    scene: tuple[int, int] | None = None
 
 
 class Backbone(nn.Module):
     hidden_size: int
     #: Put the picture's feature at each listed object's position beside its name.
     object_patches: bool = False
+    #: Find the object in the scene picture; the text then has no object list.
+    pointing: bool = False
 
     def encode_text(self, text: str) -> list[int]:
         raise NotImplementedError
@@ -64,7 +68,11 @@ class Backbone(nn.Module):
                 out.image_mask += [0] * len(ids)
             out.input_ids += ids
             if segment.tag is not None:
-                out.tags.append((segment.tag, len(out.input_ids) - 1))
+                tag = segment.tag
+                if tag[0] == "scene":
+                    first, rows, columns = grids[segment.view]
+                    tag, out.scene = (*tag, first, rows, columns), (first, rows * columns)
+                out.tags.append((tag, len(out.input_ids) - 1))
         for slot, (view, u, v) in slots:
             first, rows, columns = grids[view]
             row = min(rows - 1, max(0, int(v * rows)))
@@ -74,7 +82,10 @@ class Backbone(nn.Module):
 
     @staticmethod
     def fill_patches(hidden: torch.Tensor, batch: dict[str, Any]) -> torch.Tensor:
-        """Copy the image features (already in ``hidden``) into their patch slots."""
+        """Copy the image features (already in ``hidden``) into their patch slots, and keep the
+        scene picture's for pointing."""
+        batch["scene_looks"] = [None if s is None else hidden[row, s[0]: s[0] + s[1]]
+                                for row, s in enumerate(batch["scenes"])]
         if not batch["patches"]:
             return hidden
         row, slot, source = torch.tensor(batch["patches"], device=hidden.device).unbind(1)
@@ -94,13 +105,15 @@ class Backbone(nn.Module):
             image_mask[row, : len(e.input_ids)] = torch.tensor(e.image_mask, dtype=torch.int)
         return {"input_ids": ids, "attention_mask": mask, "image_mask": image_mask,
                 "images": [p for e in batch for p in e.images],
+                "scenes": [e.scene for e in batch],
                 "patches": [(row, *p) for row, e in enumerate(batch) for p in e.patches]}
 
     pad_token_id: int = 0
 
     def forward(self, batch: dict[str, Any]) -> torch.Tensor:
         """Last hidden states. Also leaves the picture features of the patch slots in
-        ``batch["looks"]``, in the order of ``batch["patches"]``."""
+        ``batch["looks"]``, in the order of ``batch["patches"]``, and each scene picture's
+        features in ``batch["scene_looks"]``."""
         raise NotImplementedError
 
     def head_parameters_only(self) -> None:
@@ -298,9 +311,11 @@ def tiny_qwen35_config() -> Any:
 
 def build_backbone(spec: dict[str, Any]) -> Backbone:
     spec = dict(spec)
-    patches = spec.pop("object_patches", False)
+    patches, pointing = spec.pop("object_patches", False), spec.pop("pointing", False)
+    if patches and pointing:
+        raise ValueError("object_patches needs the object positions that pointing leaves out")
     backbone = _build(spec)
-    backbone.object_patches = patches
+    backbone.object_patches, backbone.pointing = patches, pointing
     return backbone
 
 
