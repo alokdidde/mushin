@@ -73,13 +73,13 @@ class Backbone(nn.Module):
         return out
 
     @staticmethod
-    def fill_patches(hidden: torch.Tensor, patches: Sequence[tuple[int, int, int]]
-                     ) -> torch.Tensor:
+    def fill_patches(hidden: torch.Tensor, batch: dict[str, Any]) -> torch.Tensor:
         """Copy the image features (already in ``hidden``) into their patch slots."""
-        if not patches:
+        if not batch["patches"]:
             return hidden
-        row, slot, source = torch.tensor(patches, device=hidden.device).unbind(1)
-        return hidden.index_put((row, slot), hidden[row, source])
+        row, slot, source = torch.tensor(batch["patches"], device=hidden.device).unbind(1)
+        batch["looks"] = hidden[row, source]
+        return hidden.index_put((row, slot), batch["looks"])
 
     image_token_id: int = -1
 
@@ -99,6 +99,8 @@ class Backbone(nn.Module):
     pad_token_id: int = 0
 
     def forward(self, batch: dict[str, Any]) -> torch.Tensor:
+        """Last hidden states. Also leaves the picture features of the patch slots in
+        ``batch["looks"]``, in the order of ``batch["patches"]``."""
         raise NotImplementedError
 
     def head_parameters_only(self) -> None:
@@ -151,7 +153,7 @@ class TinyBackbone(Backbone):
                 batch["image_mask"].bool().unsqueeze(-1).to(hidden.device),
                 features.to(hidden.dtype),
             )
-            hidden = self.fill_patches(hidden, batch["patches"])
+            hidden = self.fill_patches(hidden, batch)
         causal = nn.Transformer.generate_square_subsequent_mask(ids.shape[1], device=ids.device)
         padding = (batch["attention_mask"] == 0).to(ids.device)
         causal = causal.to(hidden.dtype)
@@ -232,7 +234,7 @@ class VisionLanguageBackbone(Backbone):
             kwargs["image_grid_thw"] = torch.stack([g for _, g in batch["images"]]).to(device)
             kwargs["mm_token_type_ids"] = batch["image_mask"].to(device)
         def fill(_: nn.Module, args: Any, given: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
-            embeds = self.fill_patches(given["inputs_embeds"], batch["patches"])
+            embeds = self.fill_patches(given["inputs_embeds"], batch)
             return args, {**given, "inputs_embeds": embeds}
 
         # The language model's input is the first place where text and picture features meet.

@@ -15,7 +15,7 @@ train:
   batch_size: 8
   grad_accum: 1
   lr: 2.0e-4
-  head_lr: 5.0e-4
+  head_lr: 2.0e-4              # the object match learns slower or not at all above this
   weight_decay: 0.01
   warmup_steps: 100
   log_every: 50

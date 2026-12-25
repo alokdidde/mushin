@@ -26,7 +26,8 @@ class Segment:
     #: Text, a PIL image, or for a patch (camera view, u, v): what that picture shows at that spot.
     value: Any
     #: Read-out tag of the segment's last token: ("option", oid), ("number", oid, name),
-    #: ("enum", oid, name, index) or ("decide",).
+    #: ("enum", oid, name, index), ("goal",), ("look", oid, name, index) for a patch, or
+    #: ("decide",).
     tag: tuple[Any, ...] | None = None
     #: Camera view of an image.
     view: str | None = None
@@ -43,6 +44,10 @@ class Layout:
     numbers: list[tuple[int, str, int]] = field(default_factory=list)
     #: (option index, parameter name, [positions of each enum value])
     enums: list[tuple[int, str, list[int]]] = field(default_factory=list)
+    #: End of the goal sentence, when the record was rendered with patches.
+    goal: int | None = None
+    #: (option index, parameter name) -> {enum index: position of that object's patch}
+    looks: dict[tuple[int, str], dict[int, int]] = field(default_factory=dict)
 
 
 def _compact(value: Any) -> str:
@@ -122,12 +127,14 @@ def segments(
     object's name, in the observation and at its option slot. The position is the one in the
     observation, so nothing is added to the text."""
     task = cards["tasks"][record["protocol"]]
-    intro = f"{task['intro']}\nGoal: {record['task']['goal']}\nObservation: "
+    intro = f"{task['intro']}\nGoal: {record['task']['goal']}"
     past = f"\nRecent steps:\n{_history_text(record['history'], with_results)}\n"
     if patches:
-        out = [Segment("text", intro), *_observation(record, images), Segment("text", past)]
+        out = [Segment("text", intro, ("goal",)), Segment("text", "\nObservation: "),
+               *_observation(record, images), Segment("text", past)]
     else:  # one piece, so the tokens are those v0.1 was trained on
-        out = [Segment("text", intro + _compact(record["observation"]) + past)]
+        out = [Segment(
+            "text", f"{intro}\nObservation: {_compact(record['observation'])}{past}")]
     for view in ("scene", "wrist"):
         if images and images.get(view) is not None:
             out.append(Segment("text", f"{view.capitalize()} camera: "))
@@ -156,6 +163,7 @@ def segments(
                     if patch is None:
                         out.append(Segment("text", f"\n  {name} = {value}", tag))
                     else:
+                        patch.tag = ("look", oid, name, index)
                         out += [Segment("text", f"\n  {name} "), patch,
                                 Segment("text", f"= {value}", tag)]
             elif spec.get("type") in ("number", "integer"):
@@ -179,6 +187,10 @@ def layout_from_tags(tags: Sequence[tuple[tuple[Any, ...], int]]) -> Layout:
             layout.numbers.append((index_of[tag[1]], tag[2], position))
         elif tag[0] == "enum":
             enum_slots.setdefault((tag[1], tag[2]), []).append((tag[3], position))
+        elif tag[0] == "look":
+            layout.looks.setdefault((index_of[tag[1]], tag[2]), {})[tag[3]] = position
+        elif tag[0] == "goal":
+            layout.goal = position
         elif tag[0] == "decide":
             layout.decide = position
     for (oid, name), slots in enum_slots.items():

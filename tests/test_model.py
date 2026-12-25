@@ -146,5 +146,17 @@ def test_object_patches_repeat_the_picture_at_each_object(kind):
 
     plain = segments(record, cards, {"scene": image})
     assert not any(s.kind == "patch" for s in plain) and plain[1].value == "Scene camera: "
+    # The head scores each object by its own patch, and a change in the picture reaches the answer.
+    from mushin.model.head import MushinModel
+    from mushin.model.sequence import layout_from_tags
+
+    model = MushinModel(backbone).eval()
+    layout = layout_from_tags(encoded.tags)
+    assert layout.looks == {(0, "object"): {0: encoded.patches[2][0], 1: encoded.patches[3][0]}}
+    prediction = model(backbone.collate([encoded]), [layout])[0]
+    prediction.enums[0][2][0].backward(retain_graph=True)
+    prediction.choice[0].backward()
+    assert model.head.match.key.weight.grad.abs().sum() > 0
+    assert model.head.match.none[1].weight.grad.abs().sum() > 0
     # No picture, no patch: nothing stands in for what the camera did not see.
     assert not any(s.kind == "patch" for s in segments(record, cards, None, patches=True))
