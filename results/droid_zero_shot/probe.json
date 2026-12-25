@@ -1,0 +1,18 @@
+{
+  "start": {
+    "n": 409,
+    "thumbnail_16px_probe": 0.646,
+    "mushin_vision_feature_probe": 0.543
+  },
+  "middle": {
+    "n": 409,
+    "thumbnail_16px_probe": 0.643,
+    "mushin_vision_feature_probe": 0.566
+  },
+  "end": {
+    "n": 409,
+    "thumbnail_16px_probe": 0.669,
+    "mushin_vision_feature_probe": 0.631
+  },
+  "note": "5-fold logistic regression, folds grouped by lab building, so the score is on labs the probe did not see."
+}

@@ -1,0 +1,392 @@
+{
+  "episodes": 409,
+  "points": {
+    "start": {
+      "n": 409,
+      "successes": 210,
+      "mushin": {
+        "p_success_pick_and_place": {
+          "auroc": 0.516,
+          "ci95": [
+            0.462,
+            0.571
+          ],
+          "within_building": {
+            "auroc": 0.49,
+            "groups": 25,
+            "pairs": 1776
+          },
+          "within_gripper_state": {
+            "auroc": 0.514,
+            "groups": 1,
+            "pairs": 41591
+          },
+          "spread": {
+            "min": 0.8255,
+            "max": 0.954,
+            "std": 0.00627
+          },
+          "mean_success": 0.8288,
+          "mean_failure": 0.8282
+        },
+        "p_success_max_skill": {
+          "auroc": 0.506,
+          "ci95": [
+            0.451,
+            0.563
+          ],
+          "within_building": {
+            "auroc": 0.505,
+            "groups": 25,
+            "pairs": 1776
+          },
+          "within_gripper_state": {
+            "auroc": 0.503,
+            "groups": 1,
+            "pairs": 41591
+          },
+          "spread": {
+            "min": 0.8283,
+            "max": 0.9623,
+            "std": 0.00656
+          },
+          "mean_success": 0.8309,
+          "mean_failure": 0.8303
+        },
+        "p_success_mean_skill": {
+          "auroc": 0.506,
+          "ci95": [
+            0.453,
+            0.563
+          ],
+          "within_building": {
+            "auroc": 0.49,
+            "groups": 25,
+            "pairs": 1776
+          },
+          "within_gripper_state": {
+            "auroc": 0.504,
+            "groups": 1,
+            "pairs": 41591
+          },
+          "spread": {
+            "min": 0.7878,
+            "max": 0.957,
+            "std": 0.00823
+          },
+          "mean_success": 0.7921,
+          "mean_failure": 0.7913
+        },
+        "p_not_abstain": {
+          "auroc": 0.498,
+          "ci95": [
+            0.441,
+            0.555
+          ],
+          "within_building": {
+            "auroc": 0.495,
+            "groups": 25,
+            "pairs": 1776
+          },
+          "within_gripper_state": {
+            "auroc": 0.496,
+            "groups": 1,
+            "pairs": 41591
+          },
+          "spread": {
+            "min": 0.9496,
+            "max": 0.9935,
+            "std": 0.00217
+          },
+          "mean_success": 0.9514,
+          "mean_failure": 0.9513
+        }
+      },
+      "baselines": {
+        "episode_length": {
+          "auroc": 0.576,
+          "ci95": [
+            0.52,
+            0.629
+          ]
+        },
+        "lab_building_and_operator_cv": {
+          "auroc": 0.732,
+          "ci95": [
+            0.684,
+            0.778
+          ]
+        },
+        "gripper_position_cv": {
+          "auroc": 0.498,
+          "ci95": [
+            0.45,
+            0.548
+          ]
+        }
+      },
+      "holding_share": {
+        "success": 0.005,
+        "failure": 0.0
+      }
+    },
+    "middle": {
+      "n": 409,
+      "successes": 210,
+      "mushin": {
+        "p_success_pick_and_place": {
+          "auroc": 0.599,
+          "ci95": [
+            0.543,
+            0.655
+          ],
+          "within_building": {
+            "auroc": 0.582,
+            "groups": 25,
+            "pairs": 1776
+          },
+          "within_gripper_state": {
+            "auroc": 0.495,
+            "groups": 2,
+            "pairs": 20035
+          },
+          "spread": {
+            "min": 0.8251,
+            "max": 0.9549,
+            "std": 0.06268
+          },
+          "mean_success": 0.9026,
+          "mean_failure": 0.8772
+        },
+        "p_success_max_skill": {
+          "auroc": 0.609,
+          "ci95": [
+            0.553,
+            0.663
+          ],
+          "within_building": {
+            "auroc": 0.582,
+            "groups": 25,
+            "pairs": 1776
+          },
+          "within_gripper_state": {
+            "auroc": 0.514,
+            "groups": 2,
+            "pairs": 20035
+          },
+          "spread": {
+            "min": 0.8274,
+            "max": 0.9637,
+            "std": 0.06607
+          },
+          "mean_success": 0.9088,
+          "mean_failure": 0.882
+        },
+        "p_success_mean_skill": {
+          "auroc": 0.606,
+          "ci95": [
+            0.55,
+            0.662
+          ],
+          "within_building": {
+            "auroc": 0.586,
+            "groups": 25,
+            "pairs": 1776
+          },
+          "within_gripper_state": {
+            "auroc": 0.509,
+            "groups": 2,
+            "pairs": 20035
+          },
+          "spread": {
+            "min": 0.7888,
+            "max": 0.9577,
+            "std": 0.08275
+          },
+          "mean_success": 0.8898,
+          "mean_failure": 0.8562
+        },
+        "p_not_abstain": {
+          "auroc": 0.596,
+          "ci95": [
+            0.543,
+            0.65
+          ],
+          "within_building": {
+            "auroc": 0.583,
+            "groups": 25,
+            "pairs": 1776
+          },
+          "within_gripper_state": {
+            "auroc": 0.489,
+            "groups": 2,
+            "pairs": 20035
+          },
+          "spread": {
+            "min": 0.9492,
+            "max": 0.994,
+            "std": 0.02122
+          },
+          "mean_success": 0.9763,
+          "mean_failure": 0.9677
+        }
+      },
+      "baselines": {
+        "episode_length": {
+          "auroc": 0.576,
+          "ci95": [
+            0.52,
+            0.629
+          ]
+        },
+        "lab_building_and_operator_cv": {
+          "auroc": 0.732,
+          "ci95": [
+            0.684,
+            0.778
+          ]
+        },
+        "gripper_position_cv": {
+          "auroc": 0.604,
+          "ci95": [
+            0.548,
+            0.66
+          ]
+        }
+      },
+      "holding_share": {
+        "success": 0.595,
+        "failure": 0.392
+      }
+    },
+    "end": {
+      "n": 409,
+      "successes": 210,
+      "mushin": {
+        "p_success_pick_and_place": {
+          "auroc": 0.382,
+          "ci95": [
+            0.328,
+            0.439
+          ],
+          "within_building": {
+            "auroc": 0.394,
+            "groups": 25,
+            "pairs": 1776
+          },
+          "within_gripper_state": {
+            "auroc": 0.488,
+            "groups": 2,
+            "pairs": 28899
+          },
+          "spread": {
+            "min": 0.8252,
+            "max": 0.9547,
+            "std": 0.04693
+          },
+          "mean_success": 0.8358,
+          "mean_failure": 0.8633
+        },
+        "p_success_max_skill": {
+          "auroc": 0.374,
+          "ci95": [
+            0.32,
+            0.43
+          ],
+          "within_building": {
+            "auroc": 0.363,
+            "groups": 25,
+            "pairs": 1776
+          },
+          "within_gripper_state": {
+            "auroc": 0.477,
+            "groups": 2,
+            "pairs": 28899
+          },
+          "spread": {
+            "min": 0.8277,
+            "max": 0.963,
+            "std": 0.04947
+          },
+          "mean_success": 0.8384,
+          "mean_failure": 0.8674
+        },
+        "p_success_mean_skill": {
+          "auroc": 0.359,
+          "ci95": [
+            0.306,
+            0.416
+          ],
+          "within_building": {
+            "auroc": 0.365,
+            "groups": 25,
+            "pairs": 1776
+          },
+          "within_gripper_state": {
+            "auroc": 0.454,
+            "groups": 2,
+            "pairs": 28899
+          },
+          "spread": {
+            "min": 0.7883,
+            "max": 0.9576,
+            "std": 0.06198
+          },
+          "mean_success": 0.8015,
+          "mean_failure": 0.8379
+        },
+        "p_not_abstain": {
+          "auroc": 0.382,
+          "ci95": [
+            0.329,
+            0.438
+          ],
+          "within_building": {
+            "auroc": 0.382,
+            "groups": 25,
+            "pairs": 1776
+          },
+          "within_gripper_state": {
+            "auroc": 0.488,
+            "groups": 2,
+            "pairs": 28899
+          },
+          "spread": {
+            "min": 0.9496,
+            "max": 0.994,
+            "std": 0.01591
+          },
+          "mean_success": 0.9537,
+          "mean_failure": 0.963
+        }
+      },
+      "baselines": {
+        "episode_length": {
+          "auroc": 0.576,
+          "ci95": [
+            0.52,
+            0.629
+          ]
+        },
+        "lab_building_and_operator_cv": {
+          "auroc": 0.732,
+          "ci95": [
+            0.684,
+            0.778
+          ]
+        },
+        "gripper_position_cv": {
+          "auroc": 0.616,
+          "ci95": [
+            0.559,
+            0.67
+          ]
+        }
+      },
+      "holding_share": {
+        "success": 0.062,
+        "failure": 0.281
+      }
+    }
+  }
+}
