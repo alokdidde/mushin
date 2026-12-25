@@ -8,7 +8,7 @@ extras: sim,dev
 resources:
   min_gpu_gb: 0
   min_vcpus: 16
-  core_hours_per_unit: 5.5
+  core_hours_per_unit: 4
 work_units: 10              # thousands of decisions
 command: >-
   MUJOCO_GL=egl python -m mushin.multi.build --out data/multi --pairs 2650 --workers $(( $(nproc) - 2 )) --shard-pairs 80
