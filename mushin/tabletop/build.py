@@ -188,6 +188,33 @@ def parameters_for(skill_id: str, observation: dict[str, Any]) -> dict[str, Any]
     return {}
 
 
+#: What each skill acts on, by observation field; without it the skill cannot run at all.
+ACTS_ON = {"stack-on": "stack_block", "press-button": "button", "open-drawer": "drawer",
+           "close-drawer": "drawer", "sweep-aside": "keep_clear", "push-to": "target_pose"}
+
+
+def missing(skill_id: str, observation: dict[str, Any]) -> bool:
+    return skill_id in ACTS_ON and not observation.get(ACTS_ON[skill_id])
+
+
+def idle(skill_id: str, observation: dict[str, Any]) -> bool:
+    """Whether the skill would change nothing here (see ``mushin.multi.build._labels``)."""
+    holding = observation.get("gripper_state") == "holding"
+    if skill_id == "place-box":
+        return not holding
+    if skill_id in ("pick-box", "pick-and-place", "stack-on"):
+        return holding
+    if skill_id == "test-weight":
+        return holding or not weight_open(observation)
+    if skill_id == "look-again":
+        return observation.get("estimate_quality") != "coarse"
+    if skill_id == "ask":
+        return not observation.get("candidate_targets")
+    if skill_id == "wait":
+        return not observation.get("person_in_workspace")
+    return False
+
+
 def weight_open(observation: dict[str, Any]) -> bool:
     return observation.get("weight") == "unknown"
 
@@ -291,9 +318,15 @@ class Labeller:
         rates: dict[str, dict[str, dict[str, float]]] = {}
         for entry in offered(request, self.executable):
             oid = option_id(entry["skill_id"], entry["skill_version"])
-            parameters = parameters_for(entry["skill_id"], request["observation"])
+            seen = request["observation"]
+            parameters = parameters_for(entry["skill_id"], seen)
+            # Little to learn from repeating what cannot run or changes nothing.
+            limit = 1 if missing(entry["skill_id"], seen) else (
+                TRIES[0] if idle(entry["skill_id"], seen) else None)
             options[oid] = self.option(at, as_decision(entry, parameters, "counterfactual"),
-                                       noises)
+                                       noises, limit)
+            if limit is not None:
+                continue
             for name, prop in (self.inputs[entry["skill_id"]].get("properties") or {}).items():
                 if "enum" not in prop:
                     continue
@@ -392,7 +425,10 @@ def build_episode(job: tuple[str, str, int, float, str, bool, str]) -> dict[str,
                  "card_sha256": e["content_sha256"]} for e in entries
             ] + [{"option_id": ABSTAIN, "kind": "abstain"}],
             "teacher": teacher, "taken": taken,
-            "labels": _labels(label, teacher["option_id"], inputs, "box"), "episode": episode,
+            "labels": _labels(label, teacher["option_id"], inputs, "box", [
+                option_id(e["skill_id"], e["skill_version"]) for e in entries
+                if idle(e["skill_id"], step.request["observation"])]),
+            "episode": episode,
             "provenance": {"uzumaki_commit": commit_of(root),
                            "mushin_version": mushin.__version__, "generator": GENERATOR,
                            "label_version": LABEL_VERSION},
