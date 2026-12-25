@@ -95,7 +95,7 @@ def loaders(config: dict[str, Any], model: MushinModel) -> tuple[Any, Any]:
     train_records, cards = load_dataset(data, data_cfg.get("train_splits"), data_cfg.get("limit"))
     eval_splits = data_cfg.get("eval_splits")
     if eval_splits == "train":
-        eval_records = train_records
+        eval_records = train_records[: data_cfg.get("eval_limit")]
     else:
         eval_records, _ = load_dataset(data, eval_splits, data_cfg.get("eval_limit"))
     batch = config["train"].get("batch_size", 8)

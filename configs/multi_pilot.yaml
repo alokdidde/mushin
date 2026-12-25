@@ -1,0 +1,25 @@
+# Tests 3 and 4 of the v0.2 plan: the camera pilot. The same number of updates on nested sets of
+# 2,500, 5,000 and 10,000 decisions (data.limit), so the curve shows data and not training time.
+# Passes at >= 70% on unseen pairs with the cameras on and >= 30 points fewer with them blank.
+stage: lora
+init: runs/qwen35_08b_warmup/checkpoint.pt
+backbone: {kind: vlm, name: Qwen/Qwen3.5-0.8B, dtype: bfloat16, attn_implementation: sdpa}
+head_width: 256
+lora: {rank: 16, alpha: 32, dropout: 0.05}
+data: {dir: data/multi, train_splits: null, limit: 10000, eval_splits: train, eval_limit: 200,
+       frames: true, with_results: true}
+train:
+  device: auto
+  max_steps: 3750              # 3 passes over 10,000 decisions
+  batch_size: 8
+  grad_accum: 1
+  lr: 2.0e-4
+  head_lr: 5.0e-4
+  weight_decay: 0.01
+  warmup_steps: 100
+  log_every: 50
+  checkpoint_minutes: 15
+  workers: 8
+  seed: 0
+loss: {choice: 1.0, brier: 0.1, success: 0.5, params: 2.0}
+out: runs/multi_pilot
