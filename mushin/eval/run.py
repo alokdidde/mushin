@@ -30,6 +30,7 @@ def main(argv: list[str] | None = None) -> int:
     model = checkpoint.load_for_inference(options.checkpoint, options.device)
     config = torch.load(options.checkpoint, map_location="cpu", weights_only=False)["config"]
     frames = config["data"].get("frames", True)
+    history = config["data"].get("with_results", False)
     results = {}
     for split in options.splits:
         records, cards = load_dataset(options.data, [split])
@@ -41,7 +42,8 @@ def main(argv: list[str] | None = None) -> int:
         results[split] = {}
         for name, group in groups.items():
             loader = torch.utils.data.DataLoader(
-                DecisionDataset(group, cards, model.backbone, options.data, False, frames),
+                DecisionDataset(group, cards, model.backbone, options.data, False, frames,
+                                with_results=history),
                 batch_size=config["train"].get("batch_size", 8),
                 collate_fn=collate(model.backbone))
             results[split][name] = evaluate(model, loader, options.device)

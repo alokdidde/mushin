@@ -91,6 +91,7 @@ def loaders(config: dict[str, Any], model: MushinModel) -> tuple[Any, Any]:
     data_cfg = config["data"]
     data = Path(data_cfg["dir"])
     frames = data_cfg.get("frames", True)
+    results = data_cfg.get("with_results", False)
     train_records, cards = load_dataset(data, data_cfg.get("train_splits"), data_cfg.get("limit"))
     eval_splits = data_cfg.get("eval_splits")
     if eval_splits == "train":
@@ -102,12 +103,13 @@ def loaders(config: dict[str, Any], model: MushinModel) -> tuple[Any, Any]:
     make = collate(model.backbone)
     train = torch.utils.data.DataLoader(
         DecisionDataset(train_records, cards, model.backbone, data, True, frames,
-                        config["train"].get("seed", 0)),
+                        config["train"].get("seed", 0), results),
         batch_size=batch, shuffle=True, collate_fn=make, num_workers=workers,
         generator=torch.Generator().manual_seed(config["train"].get("seed", 0)),
     )
     evaluation = torch.utils.data.DataLoader(
-        DecisionDataset(eval_records, cards, model.backbone, data, False, frames),
+        DecisionDataset(eval_records, cards, model.backbone, data, False, frames,
+                        with_results=results),
         batch_size=batch, shuffle=False, collate_fn=make, num_workers=workers,
     )
     return train, evaluation

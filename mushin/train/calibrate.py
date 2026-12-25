@@ -50,7 +50,8 @@ def main(argv: list[str] | None = None) -> int:
     records, cards = load_dataset(options.data, [options.split])
     loader = torch.utils.data.DataLoader(
         DecisionDataset(records, cards, model.backbone, options.data, False,
-                        config["data"].get("frames", True)),
+                        config["data"].get("frames", True),
+                        with_results=config["data"].get("with_results", False)),
         batch_size=config["train"].get("batch_size", 8), collate_fn=collate(model.backbone))
     model.head.choice_temperature.fill_(1.0)
     model.head.success_temperature.fill_(1.0)

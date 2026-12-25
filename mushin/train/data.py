@@ -71,11 +71,11 @@ def targets_for(record: dict[str, Any], layout: Layout) -> Targets:
 
 def make_example(record: dict[str, Any], cards: dict[str, Any], backbone: Backbone,
                  data: Path | None, rng: random.Random | None = None,
-                 frames: bool = True) -> Example:
+                 frames: bool = True, with_results: bool = False) -> Example:
     images = None
     if frames and data is not None:
         images = {v: Image.open(data / p) for v, p in record["frames"].items() if p is not None}
-    encoded = backbone.encode(segments(record, cards, images, rng))
+    encoded = backbone.encode(segments(record, cards, images, rng, with_results))
     layout = layout_from_tags(encoded.tags)
     return Example(record["record_id"], encoded, layout, targets_for(record, layout))
 
@@ -83,9 +83,10 @@ def make_example(record: dict[str, Any], cards: dict[str, Any], backbone: Backbo
 class DecisionDataset(torch.utils.data.Dataset):
     def __init__(self, records: list[dict[str, Any]], cards: dict[str, Any], backbone: Backbone,
                  data: Path | None, shuffle_options: bool, frames: bool = True,
-                 seed: int = 0) -> None:
+                 seed: int = 0, with_results: bool = False) -> None:
         self.records, self.cards, self.backbone = records, cards, backbone
         self.data, self.shuffle, self.frames = data, shuffle_options, frames
+        self.with_results = with_results  # show earlier steps' tool results
         self.rng = random.Random(seed)
 
     def __len__(self) -> int:
@@ -94,7 +95,7 @@ class DecisionDataset(torch.utils.data.Dataset):
     def __getitem__(self, index: int) -> Example:
         rng = random.Random(self.rng.random()) if self.shuffle else None
         return make_example(self.records[index], self.cards, self.backbone, self.data, rng,
-                            self.frames)
+                            self.frames, self.with_results)
 
 
 def collate(backbone: Backbone):

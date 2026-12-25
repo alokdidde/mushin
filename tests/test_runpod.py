@@ -92,3 +92,52 @@ def test_stage_command_is_one_shell_line(stage):
     # In a folded YAML block a more-indented line keeps its newline, which splits the command
     # in two and drops the arguments after it (this hit the first datagen relaunch).
     assert "\n" not in launch.load_stage(stage)["command"]
+
+
+def test_pods_go_through_graphql_when_the_rest_host_is_unreachable(monkeypatch):
+    import urllib.error
+
+    from mushin.runpod import client as C
+
+    calls = []
+
+    def request(self, method, url, body=None):
+        calls.append((method, url, body))
+        if url.startswith(C.REST):
+            raise urllib.error.URLError("Tunnel connection failed: 502")
+        return {"data": {"pod": {"id": "p1", "desiredStatus": "RUNNING"}}}
+
+    monkeypatch.setattr(C.RunPodClient, "_request", request)
+    api = C.RunPodClient(api_key="k")
+    stage = launch.load_stage(ROOT / "configs" / "stages" / "sft_warmup.yaml")
+    pick = next(r for r in launch.choose(stage, launch.read_offers(OFFERS)) if not r.offer.spot)
+    spec = launch.pod_spec(stage, pick, "abc123")
+    assert api.create_pod(spec)["id"] == "p1"
+    sent = calls[-1][2]["variables"]["input"]
+    assert sent["gpuTypeId"] == pick.offer.gpu and "abc123/scripts/pod_job.sh" in sent["dockerArgs"]
+    assert {"key": "HF_TOKEN", "value": "{{ RUNPOD_SECRET_HF_TOKEN }}"} in sent["env"]
+    assert api.get_pod("p1")["desiredStatus"] == "RUNNING"
+    api.stop_pod("p1")
+    api.terminate_pod("p1")
+    # One read decided it; nothing was ever created or stopped twice.
+    assert [m for m, u, _ in calls if u.startswith(C.REST)] == ["GET"]
+
+
+def test_pods_use_rest_when_it_answers(monkeypatch):
+    from mushin.runpod import client as C
+
+    calls = []
+    monkeypatch.setattr(C.RunPodClient, "_request",
+                        lambda self, method, url, body=None: calls.append((method, url)) or {})
+    C.RunPodClient(api_key="k").create_pod({"name": "x"})
+    assert calls == [("GET", f"{C.REST}/pods"), ("POST", f"{C.REST}/pods")]
+
+
+def test_cpu_pod_as_graphql():
+    from mushin.runpod.client import graphql_pod
+
+    stage = launch.load_stage(ROOT / "configs" / "stages" / "relabel_trial.yaml")
+    pick = launch.choose(stage, launch.read_offers(OFFERS))[0]
+    query, variables = graphql_pod(launch.pod_spec(stage, pick, "abc"))
+    assert "deployCpuPod" in query
+    assert variables["input"]["instanceId"].startswith(f"{pick.offer.flavor or 'cpu3c'}-32-")
