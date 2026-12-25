@@ -136,6 +136,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--offers", type=Path, help="saved offer list (JSON) instead of the API")
     parser.add_argument("--save-offers", type=Path, help="write the live offer list here")
     parser.add_argument("--approve-cap", type=float, help="the cost cap Alok approved, in USD")
+    parser.add_argument("--secure", action="store_true",
+                        help="data-centre machines only (community ones sometimes never boot)")
     parser.add_argument("--top", type=int, default=8)
     options = parser.parse_args(argv)
     stage = load_stage(options.stage)
@@ -147,6 +149,8 @@ def main(argv: list[str] | None = None) -> int:
         offers = client.offers(stage.get("vcpus_per_gpu", 8))
         if options.save_offers:
             options.save_offers.write_text(json.dumps([asdict(o) for o in offers], indent=1))
+    if options.secure:
+        offers = [o for o in offers if o.cloud == "SECURE"]
     ranked = choose(stage, offers)
     if not ranked:
         print("no available machine fits this stage within its budget", file=sys.stderr)
