@@ -20,6 +20,7 @@ Writes ``episodes.jsonl``, ``decisions.jsonl`` and ``summary.json``.
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import random
 import statistics
@@ -39,6 +40,28 @@ class SavedFrames:
 
     def render(self) -> dict[str, bytes | None]:
         return {view: (self.root / path).read_bytes() for view, path in self.paths.items()}
+
+
+class SharedFirst:
+    """A ``MushinPlanner`` whose first decision is shared between ``--history`` settings: before
+    any step is taken they see the same request, frames and (empty) history."""
+
+    def __init__(self, planner: Any, cache: dict[str, Any]) -> None:
+        self.planner, self.cache, self.started = planner, cache, False
+
+    def note_results(self, results: list[dict[str, Any]]) -> None:
+        self.planner.note_results(results)
+
+    def decide(self, decision_id: str, role: str, request: dict[str, Any]) -> dict[str, Any]:
+        first, self.started = not self.started, True
+        if first and self.cache.get("request") == request:
+            self.planner.history = copy.deepcopy(self.cache["history"])
+            return copy.deepcopy(self.cache["decision"])
+        decision = self.planner.decide(decision_id, role, request)
+        if first:
+            self.cache.update(copy.deepcopy({"request": request, "decision": decision,
+                                             "history": self.planner.history}))
+        return decision
 
 
 def primary(run: Any) -> str | None:
@@ -185,6 +208,7 @@ def main(argv: list[str] | None = None) -> int:
 
         row: dict[str, Any] = {"seed": scene["seed"], "body": body.name,
                                "family": scene["family"], "useful": scene["useful"]}
+        shared: dict[str, Any] = {}
         for name in planners:
             frames = None
             timings: list[float] = []
@@ -196,9 +220,10 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     frames = Frames(rig.camera, body.wrist_camera, getattr(rig, "site", None),
                                     None)
-                    selector = MushinPlanner(model, snapshot, B.task_card(body), body.protocol,
-                                             B.executable_skills(), frames, 0.0,
-                                             int(name.removeprefix("mushin_h")))
+                    selector = SharedFirst(MushinPlanner(
+                        model, snapshot, B.task_card(body), body.protocol,
+                        B.executable_skills(), frames, 0.0,
+                        int(name.removeprefix("mushin_h"))), shared)
                 t0 = time.monotonic()
                 run, world = runner(case, selector, frames)
                 timings.append(time.monotonic() - t0)
