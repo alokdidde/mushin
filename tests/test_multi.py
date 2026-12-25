@@ -1,6 +1,8 @@
 """Several-object scenes: the text must be the same for both twins, the answers must not."""
 
 import json
+import os
+import signal
 from pathlib import Path
 
 import pytest
@@ -130,3 +132,18 @@ def test_generate_and_leak_use_the_same_seeds_as_training():
 
     assert episode_seed("multi", "so101", 3).startswith(PREFIX)
     assert Path(ROOT).exists()
+
+
+def _job(number):
+    if number == 2:
+        os.kill(os.getpid(), signal.SIGKILL)
+    return {"records": [{"seed": f"s{number}"}], "tries": [], "number": number}
+
+
+def test_a_killed_worker_loses_only_its_own_job(tmp_path, monkeypatch):
+    shards = []
+    monkeypatch.setattr(build, "write_shard", lambda out, i, records, tries: shards.append(
+        (i, len(records))))
+    done = build.run_batch(tmp_path, [1, 2, 3, 4], _job, 2, 2, "jobs", silence_s=20)
+    assert sorted(r["number"] for r in done) == [1, 3, 4]
+    assert shards == [(0, 2), (1, 1)] and len(build.done_seeds(tmp_path)) == 3

@@ -489,17 +489,30 @@ def done_seeds(out: Path) -> set[str]:
     return done
 
 
+#: A worker the system kills (out of memory) takes its job with it, and the pool then waits for
+#: that job forever. No single job takes this long, so after such a silence the rest are lost.
+SILENCE_S = 900.0
+
+
 def run_batch(out: Path, jobs: list[Any], build: Any, workers: int, shard_size: int,
-              what: str) -> list[dict[str, Any]]:
+              what: str, silence_s: float = SILENCE_S) -> list[dict[str, Any]]:
     """Run ``build`` on every job in fresh processes, appending ``records`` and ``tries`` as each
-    finishes (and closing a shard every ``shard_size`` jobs); returns the rest of each result."""
+    finishes (and closing a shard every ``shard_size`` jobs); returns the rest of each result.
+    Jobs whose worker died are left out; running again with the same ``out`` retries them."""
     started, results = time.monotonic(), []
     shard: dict[str, list[dict[str, Any]]] = {"records": [], "tries": []}
     shards = len(list(out.glob("shards/s*")))
     context = multiprocessing.get_context("spawn")
-    with context.Pool(workers, maxtasksperchild=3) as pool, \
+    # One job per process: memory grows over jobs, and killed workers were the cost of reusing them.
+    with context.Pool(workers, maxtasksperchild=1) as pool, \
             (out / "records.jsonl").open("a") as records, (out / "tries.jsonl").open("a") as tries:
-        for n, result in enumerate(pool.imap_unordered(build, jobs), 1):
+        finished = pool.imap_unordered(build, jobs)
+        for n in range(1, len(jobs) + 1):
+            try:
+                result = finished.next(timeout=silence_s)
+            except multiprocessing.TimeoutError:
+                print(f"{len(jobs) - n + 1} {what} lost with their workers", flush=True)
+                break
             for name, handle in (("records", records), ("tries", tries)):
                 rows = result.pop(name)
                 for row in rows:
@@ -508,11 +521,13 @@ def run_batch(out: Path, jobs: list[Any], build: Any, workers: int, shard_size: 
                 result[f"n_{name}"] = len(rows)
                 shard[name] += rows
             results.append(result)
-            if shard_size and (n % shard_size == 0 or n == len(jobs)):
+            if shard_size and n % shard_size == 0:
                 write_shard(out, shards, shard["records"], shard["tries"])
                 shards, shard = shards + 1, {"records": [], "tries": []}
             if n % 10 == 0 or n == len(jobs):
                 print(f"{n}/{len(jobs)} {what}, {time.monotonic() - started:.0f} s", flush=True)
+        if shard_size and (shard["records"] or shard["tries"]):
+            write_shard(out, shards, shard["records"], shard["tries"])
     return results
 
 
