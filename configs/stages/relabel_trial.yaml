@@ -1,0 +1,21 @@
+# cf-v2 relabel trial: 1,000 decisions of mushin-sim-decisions-v1 (125 per body) relabelled with
+# repeated, perturbed counterfactual rollouts (mushin.hard.relabel), on a CPU pod. Measures the
+# label agreement with cf-v1 and the rollout cost of a full relabel.
+name: relabel-trial
+image: runpod/base:1.0.2-ubuntu2404
+extras: sim,dev
+resources:
+  min_gpu_gb: 0
+  min_vcpus: 32
+  core_hours_per_unit: 5.0   # measured locally 2026-12-25: ~17 CPU-s per decision (4 contended cores)
+work_units: 1                # thousands of decisions
+command: >-
+  for s in s00010 s00070 s00130; do hf download alokdidde/mushin-sim-decisions-v1 shards/$s/records.jsonl --repo-type dataset --local-dir data/v1 >/dev/null || exit 14; done &&
+  MUJOCO_GL=egl python -m mushin.hard.relabel --records data/v1/shards/*/records.jsonl --out runs/relabel --per-body 125 --workers $(( $(nproc) - 1 ))
+out_dir: runs/relabel
+max_hours: 2
+disk_gb: 20
+budget_usd: 3
+secrets: [HF_TOKEN]
+env: {MUSHIN_OUT_REPO: alokdidde/mushin-runs, MUSHIN_OUT_REPO_TYPE: model,
+      MUSHIN_OUT_PREFIX: hard-trial/relabel}

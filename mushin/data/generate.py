@@ -241,6 +241,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stall-s", type=float, default=1800.0,
                         help="stop early when no episode finishes for this long")
     options = parser.parse_args(argv)
+    if options.family.startswith("hardtest"):
+        parser.error("the hardtest family is the hard closed-loop test (mushin.hard.build); "
+                     "never generate training data on its seeds")
     root = str(B.use_uzumaki(options.uzumaki))
     names = [n for n in options.bodies.split(",") if n]
     unknown = set(names) - set(B.BODIES)
