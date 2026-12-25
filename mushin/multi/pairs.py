@@ -21,6 +21,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from mushin.multi.scene import TEST_FAMILY
 from mushin.schema import ABSTAIN
 
 MODES = ("real", "blank", "swapped")
@@ -109,6 +110,7 @@ def summary(pairs: list[tuple[dict[str, Any], dict[str, Any]]],
         for hit, (a, _) in zip(hits, pairs, strict=True):
             by[f"kind:{a['faults']['scene']['kind']}"] += hit
             by[f"body:{a['body']}"] += hit
+            by["looks:" + ("held-out" if f"-{TEST_FAMILY}-" in a["seed"] else "trained")] += hit
         out[mode] = {
             "accuracy": round(sum(map(sum, hits)) / max(1, 2 * len(hits)), 4),
             "pair_accuracy": round(sum(map(all, hits)) / max(1, len(hits)), 4),
