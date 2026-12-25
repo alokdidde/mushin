@@ -57,11 +57,16 @@ def evaluate(model: MushinModel, loader: Any, device: str) -> dict[str, Any]:
     model.eval()
     probs, hard, soft, s_probs, s_labels = [], [], [], [], []
     params_right, params_total = 0, 0
+    points: list[bool] = []
     for batch, examples in loader:
         with autocast(device):
             predictions = model(batch, [e.layout for e in examples])
         for p, e in zip(predictions, examples, strict=True):
             t = e.targets
+            if p.point is not None and t.point is not None:
+                points.append(bool(t.point[int(p.point.argmax())]))
+            if not p.option_ids:
+                continue
             probs.append(torch.softmax(p.choice.float(), -1).tolist())
             hard.append(t.hard)
             soft.append(t.soft.tolist())
@@ -78,6 +83,7 @@ def evaluate(model: MushinModel, loader: Any, device: str) -> dict[str, Any]:
         "choice": choice_metrics(probs, hard, soft),
         "success": success_metrics(s_probs, s_labels),
         "params_accuracy": params_right / params_total if params_total else math.nan,
+        "point_accuracy": sum(points) / len(points) if points else math.nan,
     }
 
 
@@ -91,10 +97,11 @@ def loaders(config: dict[str, Any], model: MushinModel) -> tuple[Any, Any]:
     data_cfg = config["data"]
     data = Path(data_cfg["dir"])
     frames = data_cfg.get("frames", True)
+    results = data_cfg.get("with_results", False)
     train_records, cards = load_dataset(data, data_cfg.get("train_splits"), data_cfg.get("limit"))
     eval_splits = data_cfg.get("eval_splits")
     if eval_splits == "train":
-        eval_records = train_records
+        eval_records = train_records[: data_cfg.get("eval_limit")]
     else:
         eval_records, _ = load_dataset(data, eval_splits, data_cfg.get("eval_limit"))
     batch = config["train"].get("batch_size", 8)
@@ -102,12 +109,13 @@ def loaders(config: dict[str, Any], model: MushinModel) -> tuple[Any, Any]:
     make = collate(model.backbone)
     train = torch.utils.data.DataLoader(
         DecisionDataset(train_records, cards, model.backbone, data, True, frames,
-                        config["train"].get("seed", 0)),
+                        config["train"].get("seed", 0), results),
         batch_size=batch, shuffle=True, collate_fn=make, num_workers=workers,
         generator=torch.Generator().manual_seed(config["train"].get("seed", 0)),
     )
     evaluation = torch.utils.data.DataLoader(
-        DecisionDataset(eval_records, cards, model.backbone, data, False, frames),
+        DecisionDataset(eval_records, cards, model.backbone, data, False, frames,
+                        with_results=results),
         batch_size=batch, shuffle=False, collate_fn=make, num_workers=workers,
     )
     return train, evaluation

@@ -1,0 +1,21 @@
+# Held-out twin pairs for the camera pilot: first decisions only, about 1,000 scorable pairs. Half
+# are new seeds of the training kind, half the `multitest` family (looks never trained on); both
+# include Go1, which no training set has. Never train on this repository.
+name: multi-test
+image: runpod/base:1.0.2-ubuntu2404
+extras: sim,dev
+resources:
+  min_gpu_gb: 0
+  min_vcpus: 16
+  core_hours_per_unit: 5.5
+work_units: 2              # thousands of decisions
+command: >-
+  export MUJOCO_GL=egl W=$(( $(nproc) - 2 )) B=so101,panda,spot,g1,go1 &&
+  python -m mushin.multi.build --out data/multi --pairs 725 --start 100000 --bodies $B --first-only --workers $W --shard-pairs 80 &&
+  python -m mushin.multi.build --out data/multi --pairs 725 --family multitest --bodies $B --first-only --workers $W --shard-pairs 80
+out_dir: data/multi
+max_hours: 2
+disk_gb: 20
+budget_usd: 1
+secrets: [HF_TOKEN]
+env: {MUSHIN_OUT_REPO: alokdidde/mushin-multi-pilot-test, MUSHIN_OUT_REPO_TYPE: dataset, MUSHIN_RESUME: 1}

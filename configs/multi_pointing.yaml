@@ -1,0 +1,25 @@
+# The pointing check of the v0.2 plan: the camera pilot with no object IDs or positions in the text.
+# The model finds the named object in the scene picture itself, or says that nothing fits.
+stage: lora
+init: runs/qwen35_08b_warmup/checkpoint.pt
+backbone: {kind: vlm, name: Qwen/Qwen3.5-0.8B, dtype: bfloat16, attn_implementation: sdpa,
+           pointing: true}   # finds the object in the picture; the text has no object list
+head_width: 256
+lora: {rank: 16, alpha: 32, dropout: 0.05}
+data: {dir: data/multi, train_splits: null, limit: 10000, eval_splits: train, eval_limit: 200,
+       frames: true, with_results: true}
+train:
+  device: auto
+  max_steps: 3750              # 3 passes over 10,000 decisions
+  batch_size: 8
+  grad_accum: 1
+  lr: 2.0e-4
+  head_lr: 2.0e-4              # the object match learns slower or not at all above this
+  weight_decay: 0.01
+  warmup_steps: 100
+  log_every: 50
+  checkpoint_minutes: 15
+  workers: 8
+  seed: 0
+loss: {choice: 1.0, brier: 0.1, success: 0.5, params: 2.0, point: 2.0}
+out: runs/multi_pointing

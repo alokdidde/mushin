@@ -26,7 +26,7 @@ from typing import Any
 import yaml
 
 from mushin.runpod.catalog import Offer, Ranked, rank
-from mushin.runpod.client import RunPodClient
+from mushin.runpod.client import NoMachine, RunPodClient
 
 REPO = Path(__file__).resolve().parents[2]
 POLL_S = 60
@@ -136,6 +136,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--offers", type=Path, help="saved offer list (JSON) instead of the API")
     parser.add_argument("--save-offers", type=Path, help="write the live offer list here")
     parser.add_argument("--approve-cap", type=float, help="the cost cap Alok approved, in USD")
+    parser.add_argument("--secure", action="store_true",
+                        help="data-centre machines only (community ones sometimes never boot)")
     parser.add_argument("--top", type=int, default=8)
     options = parser.parse_args(argv)
     stage = load_stage(options.stage)
@@ -147,6 +149,8 @@ def main(argv: list[str] | None = None) -> int:
         offers = client.offers(stage.get("vcpus_per_gpu", 8))
         if options.save_offers:
             options.save_offers.write_text(json.dumps([asdict(o) for o in offers], indent=1))
+    if options.secure:
+        offers = [o for o in offers if o.cloud == "SECURE"]
     ranked = choose(stage, offers)
     if not ranked:
         print("no available machine fits this stage within its budget", file=sys.stderr)
@@ -170,7 +174,16 @@ def main(argv: list[str] | None = None) -> int:
         return 3
     client = client or RunPodClient()
     commit = git_commit()
-    pod = client.create_pod(pod_spec(stage, pick, commit))
+    pod = None
+    for pick in (r for r in ranked if r.cap <= options.approve_cap):
+        try:
+            pod = client.create_pod(pod_spec(stage, pick, commit))
+            break
+        except NoMachine:
+            print(f"{pick.offer.gpu} ({pick.offer.cloud}) is gone; trying the next machine")
+    if pod is None:
+        print("every machine within the approved cap is gone", file=sys.stderr)
+        return 2
     pod_id = pod["id"]
     report_path = REPO / "runs" / "launch" / f"{stage['name']}-{int(time.time())}.json"
     report_path.parent.mkdir(parents=True, exist_ok=True)

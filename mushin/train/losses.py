@@ -1,5 +1,5 @@
 """SFT objective: soft cross-entropy on the choice plus a Brier term, BCE on P(success) per skill,
-and cross-entropy on parameter bins and enum values."""
+cross-entropy on parameter bins and enum values, and on where to point."""
 
 from __future__ import annotations
 
@@ -11,13 +11,18 @@ import torch.nn.functional as F
 from mushin.model.head import Prediction
 from mushin.train.data import IGNORE, Targets
 
-DEFAULT_WEIGHTS = {"choice": 1.0, "brier": 0.1, "success": 1.0, "params": 0.5}
+DEFAULT_WEIGHTS = {"choice": 1.0, "brier": 0.1, "success": 1.0, "params": 0.5, "point": 1.0}
 
 
 def decision_loss(predictions: Sequence[Prediction], targets: Sequence[Targets],
                   weights: Mapping[str, float] = DEFAULT_WEIGHTS) -> tuple[torch.Tensor, dict]:
-    parts = {k: [] for k in ("choice", "brier", "success", "params")}
+    parts = {k: [] for k in ("choice", "brier", "success", "params", "point")}
     for p, t in zip(predictions, targets, strict=True):
+        if p.point is not None and t.point is not None:
+            right = t.point.to(p.point.device)
+            parts["point"].append(p.point.logsumexp(0) - p.point[right].logsumexp(0))
+        if not p.option_ids:
+            continue
         soft = t.soft.to(p.choice.device)
         log_probs = F.log_softmax(p.choice, -1)
         parts["choice"].append(-(soft * log_probs).sum())

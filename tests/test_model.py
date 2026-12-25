@@ -106,3 +106,112 @@ def _model_and_loader(config):
 def _model_and_loader_for(model, config):
     _, loader = sft.loaders(config, model)
     return model, loader, "cpu"
+
+
+@pytest.mark.parametrize("kind", ["tiny", "tiny_qwen35"])
+def test_object_patches_repeat_the_picture_at_each_object(kind):
+    """The input beside an object's name is the picture's own token at that object's position,
+    and without the option the input is the one v0.1 was trained on."""
+    from PIL import Image
+
+    from mushin.model.sequence import segments
+
+    record = {
+        "protocol": "t", "task": {"goal": "Pick the red one."}, "history": [],
+        "observation": {"held_object": None, "objects": {
+            "A": {"image": [0.1, 0.9], "x_m": 0.1}, "B": {"image": [1.0, 0.0], "x_m": 0.2}}},
+        "options": [{"option_id": "pick", "card_sha256": "c", "kind": "skill"}],
+    }
+    cards = {"tasks": {"t": {"intro": "Plan."}}, "skills": {"c": {
+        "instructions": "Pick.", "applies_when": "Always.",
+        "input_schema": {"properties": {"object": {"enum": ["A", "B"]}}}}}}
+    image = Image.effect_noise((64, 64), 90).convert("RGB")
+    backbone = build_backbone({"kind": kind, "object_patches": True}).eval()
+    encoded = backbone.encode(segments(record, cards, {"scene": image}, patches=True))
+    rows, columns = backbone.grid(encoded.images[0])
+    first = encoded.image_mask.index(1)
+    corner = {"A": first + (rows - 1) * columns, "B": first + columns - 1}
+    assert [source for _, source in encoded.patches] == [corner[n] for n in "ABAB"]
+
+    seen = {}
+    layers = backbone.encoder if kind == "tiny" else backbone.model.language_model
+    layers.layers[0].register_forward_pre_hook(lambda _, args: seen.update(x=args[0]))
+    batch = backbone.collate([encoded, encoded])
+    with torch.no_grad():
+        backbone(batch)
+    for row in range(2):
+        for slot, source in encoded.patches:
+            assert torch.equal(seen["x"][row, slot], seen["x"][row, source])
+    assert not torch.equal(seen["x"][0, encoded.patches[0][0]], seen["x"][0, encoded.patches[1][0]])
+
+    plain = segments(record, cards, {"scene": image})
+    assert not any(s.kind == "patch" for s in plain) and plain[1].value == "Scene camera: "
+    # The head scores each object by its own patch, and a change in the picture reaches the answer.
+    from mushin.model.head import MushinModel
+    from mushin.model.sequence import layout_from_tags
+
+    model = MushinModel(backbone).eval()
+    layout = layout_from_tags(encoded.tags)
+    assert layout.looks == {(0, "object"): {0: encoded.patches[2][0], 1: encoded.patches[3][0]}}
+    prediction = model(backbone.collate([encoded]), [layout])[0]
+    prediction.enums[0][2][0].backward(retain_graph=True)
+    prediction.choice[0].backward()
+    assert model.head.match.key.weight.grad.abs().sum() > 0
+    assert model.head.match.none[1].weight.grad.abs().sum() > 0
+    # No picture, no patch: nothing stands in for what the camera did not see.
+    assert not any(s.kind == "patch" for s in segments(record, cards, None, patches=True))
+
+
+@pytest.mark.parametrize("kind", ["tiny", "tiny_qwen35"])
+def test_pointing_reads_no_object_list_and_learns_from_records_and_photos(tmp_path, kind):
+    from PIL import Image
+
+    from mushin.model.head import MushinModel
+    from mushin.multi.pairs import MISSED, answer
+    from mushin.train.data import collate, make_example
+    from mushin.train.losses import decision_loss
+
+    Image.effect_noise((64, 64), 90).convert("RGB").save(tmp_path / "scene.png")
+    outcome = {"success": True}
+    record = {
+        "record_id": "r", "protocol": "t", "task": {"goal": "Pick the red one."},
+        "history": [{"step": 0, "option_id": "pick", "parameters": {"object": "B"},
+                     "tool_results": []}],
+        "observation": {"held_object": None, "objects": {
+            "A": {"image": [0.1, 0.9], "x_m": 0.1}, "B": {"image": [0.9, 0.1], "x_m": 0.2}}},
+        "options": [{"option_id": "pick", "card_sha256": "c", "kind": "skill"},
+                    {"option_id": "abstain", "kind": "abstain"}],
+        "frames": {"scene": "scene.png", "wrist": None},
+        "faults": {"truth": {"named_object": "B", "held": None, "visible_px": {"scene": {"B": 90}},
+                             "uv": {"A": [0.1, 0.9], "B": [0.9, 0.1]}}},
+        "labels": {"choice": "pick", "choice_soft": {"pick": 0.9, "abstain": 0.1}, "params": {},
+                   "option_outcomes": {"pick": outcome, "abstain": {"success": None}}},
+    }
+    cards = {"tasks": {"t": {"intro": "Objects are listed by id."}}, "skills": {"c": {
+        "instructions": "Pick.", "applies_when": "Always.",
+        "input_schema": {"properties": {"object": {"enum": ["A", "B"]}}}}}}
+    photo = {"record_id": "p", "photo": "scene.png", "goal": "the dog",
+             "boxes": [[0.0, 0.0, 0.5, 0.5]]}
+    backbone = build_backbone({"kind": kind, "pointing": True})
+    model = MushinModel(backbone)
+    examples = [make_example(r, cards, backbone, tmp_path) for r in (record, photo)]
+    if kind == "tiny":
+        text = "".join(chr(i - 4) for i in examples[0].encoded.input_ids if i >= 4)
+        assert '"objects"' not in text and '"B"' not in text and "x_m" not in text
+    assert examples[0].targets.point.tolist() == [False, True, False, False, False]
+    assert examples[1].targets.point.tolist() == [True, False, False, False, False]
+    batch, _ = collate(backbone)(examples)
+    predictions = model(batch, [e.layout for e in examples])
+    assert [len(p.point) for p in predictions] == [5, 5] and predictions[1].option_ids == []
+    loss, parts = decision_loss(predictions, [e.targets for e in examples])
+    loss.backward()
+    assert parts["point"] > 0 and model.head.match.key.weight.grad.abs().sum() > 0
+
+    chosen = predictions[0]
+    chosen.choice = torch.tensor([1.0, 0.0])
+    for token, wanted in ((1, "B"), (2, "A"), (0, MISSED)):
+        chosen.point = torch.nn.functional.one_hot(torch.tensor(token), 5).float()
+        record["faults"]["truth"]["uv"] = {"A": [0.25, 0.75], "B": [0.75, 0.25]}
+        if wanted == MISSED:
+            record["faults"]["truth"]["uv"] = {"B": [3.0, 3.0]}
+        assert answer(chosen, cards, record) == wanted

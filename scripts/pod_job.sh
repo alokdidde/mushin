@@ -92,8 +92,18 @@ git clone -q "$url" "$WORK" && git -C "$WORK" checkout -q "$MUSHIN_COMMIT" || ex
 cd "$WORK"
 log "installing .[$EXTRAS]"
 # Python 3.12 through uv, whatever the image ships.
-uv venv -q -p 3.12 /workspace/venv && . /workspace/venv/bin/activate || exit 11
+# On the container disk: some hosts mount /workspace over a network file system that refuses the
+# renames uv makes in its cache.
+export UV_CACHE_DIR=/tmp/uv-cache
+uv venv -q -p 3.12 /opt/mushin-venv && . /opt/mushin-venv/bin/activate || exit 11
 uv pip install -q -e ".[$EXTRAS]" "huggingface_hub[cli]>=0.30" || exit 11
+if [ "$EXTRAS" != "${EXTRAS/gpu/}" ]; then
+  # PyPI's torch may be built for a newer CUDA than the host's driver runs.
+  gpu_ok() { python -c "import torch; torch.ones(1).cuda(); print(torch.__version__)"; }
+  gpu_ok || { log "torch cannot use this GPU; installing the CUDA 12.8 build"
+    uv pip install -q --reinstall torch torchvision \
+      --index-url https://download.pytorch.org/whl/cu128 && gpu_ok; } || exit 15
+fi
 if [ "$EXTRAS" != "${EXTRAS/sim/}" ]; then
   (apt-get update -qq && apt-get install -y -qq libosmesa6 libegl1 git >/dev/null) || exit 12
   scripts/fetch_uzumaki.sh || exit 13
