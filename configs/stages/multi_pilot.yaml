@@ -1,11 +1,11 @@
 # Camera pilot (tests 3 and 4 of the v0.2 plan): one size of the nested training sets, then unseen
 # pairs scored with real, blank and swapped frames. LIMIT is the number of training decisions; run
 # it once each for 2500, 5000 and 10000, changing LIMIT, the name and the output prefix together.
-name: multi-pilot-2500
+name: multi-pilot-2500-768
 image: runpod/base:1.0.2-cuda1281-ubuntu2404
 extras: train,gpu
 allow_spot: false
-resources: {min_gpu_gb: 24, min_vcpus: 8, est_hours_per_unit: 1.4}   # unit: 3,750 updates + scoring
+resources: {min_gpu_gb: 24, min_vcpus: 8, est_hours_per_unit: 2.0}   # unit: 3,750 updates + scoring
 work_units: 1
 command: >-
   python -m mushin.multi.relabel data/multi &&
@@ -20,9 +20,9 @@ command: >-
   rm -r runs/qwen35_08b_warmup &&
   python -m mushin.multi.pairs score --checkpoint runs/multi_pilot/checkpoint.pt --data data/multi_test --out runs/multi_pilot/pairs.json
 out_dir: runs
-max_hours: 2.5
+max_hours: 4
 disk_gb: 40
 budget_usd: 4
 secrets: [HF_TOKEN]
 env: {LIMIT: 2500, MUSHIN_DATA_REPO: alokdidde/mushin-multi-pilot, MUSHIN_DATA_DIR: data/multi,
-      MUSHIN_OUT_REPO: alokdidde/mushin-runs, MUSHIN_OUT_PREFIX: multi-pilot-2500}
+      MUSHIN_OUT_REPO: alokdidde/mushin-runs, MUSHIN_OUT_PREFIX: multi-pilot-2500-768}

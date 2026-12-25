@@ -131,8 +131,11 @@ class VisionLanguageBackbone(Backbone):
 
     def __init__(self, name: str | None = None, *, config: Any = None, tokenizer: Any = None,
                  image_processor: Any = None, dtype: torch.dtype = torch.float32,
-                 attn_implementation: str | None = None) -> None:
+                 attn_implementation: str | None = None, image_side: int | None = None) -> None:
         super().__init__()
+        #: Enlarge pictures to at least this many pixels on the shorter side (None: as they are).
+        #: One token covers 32 x 32 px, so an object of about 20 px is lost in a 384 px picture.
+        self.image_side = image_side
         from transformers import AutoModel, AutoProcessor
 
         if name is not None:
@@ -167,7 +170,15 @@ class VisionLanguageBackbone(Backbone):
         return list(self.tokenizer(text, add_special_tokens=False)["input_ids"])
 
     def encode_image(self, image: Any) -> tuple[list[int], Any]:
-        out = self.image_processor(images=[image.convert("RGB")], return_tensors="pt")
+        image = image.convert("RGB")
+        side = getattr(self, "image_side", None)
+        if side and min(image.size) < side:
+            from PIL import Image
+
+            scale = side / min(image.size)
+            image = image.resize(tuple(round(n * scale) for n in image.size),
+                                 Image.Resampling.BICUBIC)
+        out = self.image_processor(images=[image], return_tensors="pt")
         grid = out["image_grid_thw"][0]
         count = int(grid.prod()) // (self.merge**2)
         ids = [self.vision_start] + [self.image_token_id] * count + [self.vision_end]
@@ -245,10 +256,12 @@ def build_backbone(spec: dict[str, Any]) -> Backbone:
         processor = Qwen2VLImageProcessor(patch_size=16, merge_size=2, temporal_patch_size=2,
                                           min_pixels=32 * 32, max_pixels=64 * 64)
         return VisionLanguageBackbone(config=tiny_qwen35_config(), tokenizer=ByteTokenizer(),
-                                      image_processor=processor)
+                                      image_processor=processor,
+                                      image_side=spec.get("image_side"))
     dtype = getattr(torch, spec.get("dtype", "bfloat16"))
     return VisionLanguageBackbone(spec["name"], dtype=dtype,
-                                  attn_implementation=spec.get("attn_implementation"))
+                                  attn_implementation=spec.get("attn_implementation"),
+                                  image_side=spec.get("image_side"))
 
 
 def scaled_dot(query: torch.Tensor, keys: torch.Tensor) -> torch.Tensor:

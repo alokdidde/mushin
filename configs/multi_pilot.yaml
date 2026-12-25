@@ -3,7 +3,8 @@
 # Passes at >= 70% on unseen pairs with the cameras on and >= 30 points fewer with them blank.
 stage: lora
 init: runs/qwen35_08b_warmup/checkpoint.pt
-backbone: {kind: vlm, name: Qwen/Qwen3.5-0.8B, dtype: bfloat16, attn_implementation: sdpa}
+backbone: {kind: vlm, name: Qwen/Qwen3.5-0.8B, dtype: bfloat16, attn_implementation: sdpa,
+           image_side: 768}      # at 384 px a typical object (21 px) is smaller than one 32 px token
 head_width: 256
 lora: {rank: 16, alpha: 32, dropout: 0.05}
 data: {dir: data/multi, train_splits: null, limit: 10000, eval_splits: train, eval_limit: 200,

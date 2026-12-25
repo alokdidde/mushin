@@ -219,8 +219,8 @@ def test_differences_away_from_the_objects_are_counted():
 
     from mushin.multi.inputs import stray_pixels
 
-    a = np.zeros((100, 100, 3), np.uint8)
+    a = np.zeros((384, 384, 3), np.uint8)
     near, far = a.copy(), a.copy()
-    near[45:55, 45:55], far[:6, :6] = 255, 255
+    near[180:200, 180:200], far[:6, :6] = 255, 255
     rows = ({"faults": {"truth": {"uv": {"A": [0.5, 0.5]}}}},) * 2
     assert stray_pixels(a, near, rows) == 0 and stray_pixels(a, far, rows) == 36

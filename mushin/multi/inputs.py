@@ -52,7 +52,7 @@ NEAR_OBJECT, STRAY_PIXELS, NOISE = 0.14, 20, 30
 STRAY_SHARE = 0.05
 
 
-def model_reader(name: str) -> Any:
+def model_reader(name: str, image_side: int | None = None) -> Any:
     """The model's own encoder without its weights."""
     from transformers import AutoConfig, AutoProcessor
 
@@ -64,6 +64,7 @@ def model_reader(name: str) -> Any:
         "tokenizer": processor.tokenizer, "image_processor": processor.image_processor,
         "image_token_id": config.image_token_id, "vision_start": config.vision_start_token_id,
         "vision_end": config.vision_end_token_id, "merge": config.vision_config.spatial_merge_size,
+        "image_side": image_side,
     })
     return reader
 
@@ -131,7 +132,7 @@ def stray_pixels(a: np.ndarray, b: np.ndarray, records: tuple[dict[str, Any], ..
     for record in records:
         for u, v in record["faults"]["truth"]["uv"].values():
             differs &= np.hypot(x - u * width, y - v * height) >= NEAR_OBJECT * width
-    return int(differs.sum())
+    return round(int(differs.sum()) * (384 / width) ** 2)  # as in the 384 px frames as stored
 
 
 def picture_faults(shown: dict[str, np.ndarray], record: dict[str, Any], data: Path,
@@ -224,7 +225,8 @@ def main(argv: list[str] | None = None) -> int:
     from mushin.train.sft import load_config
 
     config = load_config(options.config)
-    report = check(options.data, model_reader(config["backbone"]["name"]), options.sample,
+    report = check(options.data, model_reader(
+        config["backbone"]["name"], config["backbone"].get("image_side")), options.sample,
                    config["data"].get("with_results", False), show=options.show)
     print(json.dumps(report, indent=1))
     return int(bool(report["faults"]))
