@@ -226,6 +226,17 @@ class Recorder:
         return out
 
 
+def _uzumaki() -> None:
+    """Import uzumaki from an installed copy, else from the checkout scripts/fetch_uzumaki.sh
+    makes (pods)."""
+    try:
+        import uzumaki_skills.mushin_eval  # noqa: F401
+    except ImportError:
+        from mushin.data.bodies import use_uzumaki
+
+        use_uzumaki()
+
+
 @cache
 def _rig(name: str) -> Any:
     from uzumaki.sim import arm
@@ -356,9 +367,10 @@ UZUMAKI_COMMIT = "a948163e3d26a3c0ebbae29aa0a41eeb33063a0b"
 
 
 def _job(job: tuple[int, float]) -> dict[str, Any]:
+    index, epsilon = job
+    _uzumaki()
     from uzumaki_skills.mushin_eval.loop import expected_answer, run_episode
 
-    index, epsilon = job
     scene = sample_scene(index)
     if scene is None:
         return {"index": index, "dropped": "no scene"}
