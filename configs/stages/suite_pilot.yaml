@@ -1,0 +1,30 @@
+# Pilot training for the Uzumaki end-to-end suite, then the suite itself: Mushin is served over
+# HTTP on this GPU and played against rules, recipe and ceiling on 1,400 dev scenes (about 100 per
+# challenge), with real and blank pictures. Data: alokdidde/mushin-suite-steps-v1.
+name: suite-pilot
+image: runpod/base:1.0.2-cuda1281-ubuntu2404
+extras: train,gpu,sim
+allow_spot: false
+resources: {min_gpu_gb: 24, min_vcpus: 16, est_hours_per_unit: 3.5}   # unit: 7,500 updates + suite
+work_units: 1
+command: >-
+  python -m mushin.data.finalize data/suite_steps --config configs/data_m0.yaml &&
+  hf download alokdidde/mushin-runs --include "sft-warmup/*" --local-dir runs_in &&
+  mkdir -p runs/qwen35_08b_warmup &&
+  cp runs_in/sft-warmup/qwen35_08b_warmup/checkpoint.pt runs/qwen35_08b_warmup/ &&
+  python -m mushin.train.sft --config configs/suite_pilot.yaml &&
+  rm -r runs/qwen35_08b_warmup &&
+  (python -m mushin.steps.serve runs/suite_pilot/checkpoint.pt --device cuda > runs/suite_pilot/serve.log 2>&1 &) &&
+  sleep 120 &&
+  MUJOCO_GL=egl PYTHONPATH=third_party/uzumaki/src python -m uzumaki_skills.mushin_eval run
+  --out runs/suite_pilot/suite --split dev --scenes 1400 --robots panda,spot,g1
+  --deciders recipe,rules,ceiling --http-url http://127.0.0.1:8765 --http-name mushin
+  --knockouts none,blank --jobs 12
+out_dir: runs
+max_hours: 6
+disk_gb: 40
+budget_usd: 6
+secrets: [HF_TOKEN]
+env: {MUSHIN_DATA_REPO: alokdidde/mushin-suite-steps-v1, MUSHIN_DATA_DIR: data/suite_steps,
+      MUSHIN_OUT_REPO: alokdidde/mushin-runs, MUSHIN_OUT_PREFIX: suite-pilot, MUSHIN_SYNC_OUT: 1,
+      UZUMAKI_COMMIT: a948163e3d26a3c0ebbae29aa0a41eeb33063a0b}
