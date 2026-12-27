@@ -17,6 +17,7 @@ import io
 import json
 import sys
 import time
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
@@ -34,7 +35,7 @@ def refine_point(scores: Any, grid: tuple[int, int]) -> tuple[float, float]:
     import torch
 
     rows, columns = grid
-    scores = scores.view(rows, columns)
+    scores = scores.detach().float().cpu().view(rows, columns)
     row, column = divmod(int(scores.argmax()), columns)
     top, bottom = max(0, row - 1), min(rows, row + 2)
     left, right = max(0, column - 1), min(columns, column + 2)
@@ -133,6 +134,7 @@ def handler_for(chooser: Chooser) -> type[BaseHTTPRequestHandler]:
                 else:
                     self._reply({"error": "unknown path"}, 404)
             except Exception as error:  # noqa: BLE001 - answer, never hang the suite
+                traceback.print_exc()
                 self._reply({"error": f"{type(error).__name__}: {error}"[:300]}, 500)
 
         def log_message(self, *args: Any) -> None:
