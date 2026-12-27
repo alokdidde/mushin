@@ -1,0 +1,20 @@
+# Step-choice records for short drawer goals (mushin.steps.build) on a CPU pod. About 5
+# decisions per episode, so 4,000 episodes give about 20,000. Needs uzumaki with the drawer
+# steps (PR 53), hence UZUMAKI_COMMIT. NOT LAUNCHED: waits for the Uzumaki evaluation suite.
+name: steps-data
+image: runpod/base:1.0.2-ubuntu2404
+extras: sim,dev
+resources:
+  min_gpu_gb: 0
+  min_vcpus: 16
+  core_hours_per_unit: 1
+work_units: 20              # thousands of decisions
+command: >-
+  MUJOCO_GL=egl python -m mushin.steps.build --out data/steps --episodes 4000 --workers $(( $(nproc) - 2 )) --shard-episodes 200
+out_dir: data/steps
+max_hours: 4
+disk_gb: 20
+budget_usd: 3
+secrets: [HF_TOKEN]
+env: {MUSHIN_OUT_REPO: alokdidde/mushin-steps-v1, MUSHIN_OUT_REPO_TYPE: dataset, MUSHIN_RESUME: 1,
+      UZUMAKI_COMMIT: b3e4fd8bc44a935265e53591470a8f7dfa51be99}

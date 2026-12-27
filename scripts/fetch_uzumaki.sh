@@ -4,7 +4,8 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 dir="${1:-$root/third_party/uzumaki}"
-commit="$(cat "$root/UZUMAKI_COMMIT")"
+# UZUMAKI_COMMIT in the environment overrides the pinned one (the step data needs PR 53).
+commit="${UZUMAKI_COMMIT:-$(cat "$root/UZUMAKI_COMMIT")}"
 if [ ! -d "$dir/.git" ]; then
   git clone -q https://github.com/alokdidde/uzumaki "$dir"
 fi

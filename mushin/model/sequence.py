@@ -74,6 +74,19 @@ def _inputs_text(schema: Mapping[str, Any]) -> str:
     return "; ".join(parts) or "none"
 
 
+def _readings(result: Mapping[str, Any]) -> str:
+    """The robot's own readings after a step, when the record has them: holding, blocked and
+    the force felt (low, normal, high or unknown)."""
+    parts = []
+    if result.get("holding") is not None:
+        parts.append("holding" if result["holding"] else "not holding")
+    if result.get("blocked") is not None:
+        parts.append("blocked" if result["blocked"] else "free")
+    if result.get("force") is not None:
+        parts.append(f"force {result['force']}")
+    return f" [{', '.join(parts)}]" if parts else ""
+
+
 def _history_text(history: Sequence[Mapping[str, Any]], with_results: bool) -> str:
     if not history:
         return "none"
@@ -84,7 +97,7 @@ def _history_text(history: Sequence[Mapping[str, Any]], with_results: bool) -> s
         if with_results:
             results = ", ".join(
                 f"{r['tool']} {r['status']}" + (f" ({r['reason']})" if r.get("reason") else "")
-                for r in entry["tool_results"]
+                + _readings(r) for r in entry["tool_results"]
             ) or "no tool calls"
             line += f" -> {results}"
         lines.append(line)

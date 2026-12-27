@@ -38,7 +38,10 @@
             "items": {
               "type": "object", "additionalProperties": false, "required": ["tool", "status"],
               "properties": {"tool": {"type": "string"}, "status": {"type": "string"},
-                             "reason": {"type": ["string", "null"]}}
+                             "reason": {"type": ["string", "null"]},
+                             "holding": {"type": ["boolean", "null"]},
+                             "blocked": {"type": ["boolean", "null"]},
+                             "force": {"enum": ["low", "normal", "high", "unknown", null]}}
             }
           }
         }
