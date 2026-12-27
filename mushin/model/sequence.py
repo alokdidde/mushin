@@ -84,6 +84,10 @@ def _readings(result: Mapping[str, Any]) -> str:
         parts.append("blocked" if result["blocked"] else "free")
     if result.get("force") is not None:
         parts.append(f"force {result['force']}")
+    if result.get("moved_m") is not None:
+        parts.append(f"moved {result['moved_m']:.3f} m")
+    if result.get("clear") is not None:
+        parts.append("clear" if result["clear"] else "person still there")
     return f" [{', '.join(parts)}]" if parts else ""
 
 

@@ -41,7 +41,9 @@
                              "reason": {"type": ["string", "null"]},
                              "holding": {"type": ["boolean", "null"]},
                              "blocked": {"type": ["boolean", "null"]},
-                             "force": {"enum": ["low", "normal", "high", "unknown", null]}}
+                             "force": {"enum": ["low", "normal", "high", "unknown", null]},
+                             "moved_m": {"type": ["number", "null"]},
+                             "clear": {"type": ["boolean", "null"]}}
             }
           }
         }

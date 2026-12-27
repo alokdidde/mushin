@@ -1,0 +1,141 @@
+"""Mushin as a step chooser for the Uzumaki end-to-end suite, over HTTP.
+
+    python -m mushin.steps.serve CHECKPOINT [--port 8765] [--device cpu]
+
+The suite's ``Http`` chooser posts ``/start`` with ``{"goal", "robot"}`` and ``/decide`` with
+``{"view", "images": {"scene": "data:image/png;base64,..."}}``; the answer is
+``{"step", "args", "p_success"}`` or ``{"report", "p_success"}``. The view becomes a record with
+``mushin.steps.suite_data.decision_record``, the same function that made the training records.
+A target is the centre of the picture token Mushin points at.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import io
+import json
+import sys
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+
+from mushin.schema import ABSTAIN
+from mushin.steps.suite_data import CARDS, card, decision_record
+
+POINTED = ("reach", "grab", "push")
+
+
+def picture(data_url: str | None) -> Any:
+    from PIL import Image
+
+    if not data_url:
+        return None
+    raw = base64.b64decode(data_url.split(",", 1)[1] if "," in data_url else data_url)
+    return Image.open(io.BytesIO(raw)).convert("RGB")
+
+
+class Chooser:
+    """One loaded checkpoint; ``decide`` maps a suite view (and its picture) to an answer."""
+
+    def __init__(self, checkpoint: str, device: str = "cpu") -> None:
+        import torch
+
+        from mushin.train import checkpoint as saved
+
+        self.device = device
+        self.model = saved.load_for_inference(checkpoint, device).eval()
+        config = torch.load(checkpoint, map_location="cpu", weights_only=False)["config"]
+        self.with_results = bool(config["data"].get("with_results", False))
+
+    def decide(self, view: dict[str, Any], images: dict[str, Any]) -> dict[str, Any]:
+        import torch
+
+        from mushin.model.sequence import layout_from_tags, segments
+        from mushin.train.sft import autocast
+        from mushin.uzumaki_adapter.planner import number_value
+
+        record = decision_record(view)
+        backbone = self.model.backbone
+        encoded = backbone.encode(segments(record, CARDS, images, None, self.with_results,
+                                           backbone.object_patches, backbone.pointing))
+        layout = layout_from_tags(encoded.tags)
+        with torch.inference_mode(), autocast(self.device):
+            prediction = self.model(backbone.collate([encoded]), [layout])[0]
+        probs = torch.softmax(prediction.choice.float(), -1)
+        ids = list(layout.option_ids)
+        if ABSTAIN in ids:  # the suite has no "abstain": the best of the rest
+            probs[ids.index(ABSTAIN)] = -1.0
+        best = int(probs.argmax())
+        name = ids[best].split("@")[0]
+        success = torch.sigmoid(prediction.success.float())
+        p_success = round(float(success[best]), 4)
+        schema = card(name)["input_schema"]["properties"]
+        args: dict[str, Any] = {}
+        for at, field, logits in prediction.numbers:
+            if at == best:
+                args[field] = round(number_value(logits, schema[field]), 4)
+        for at, field, logits in prediction.enums:
+            if at == best and field in schema and "enum" in schema[field]:
+                args[field] = schema[field]["enum"][int(logits.argmax())]
+        if name == "report":
+            return {"report": args.get("outcome", "stuck"), "p_success": p_success}
+        if name in POINTED and prediction.point is not None:
+            rows, columns = prediction.grid
+            row, column = divmod(int(prediction.point[:-1].argmax()), columns)
+            args["point_u"] = round((column + 0.5) / columns, 4)
+            args["point_v"] = round((row + 0.5) / rows, 4)
+        args.pop("object", None)
+        if name == "wait":
+            args.setdefault("seconds", 2.0)
+        return {"step": name, "args": args, "p_success": p_success}
+
+
+def handler_for(chooser: Chooser) -> type[BaseHTTPRequestHandler]:
+    class Handler(BaseHTTPRequestHandler):
+        def _reply(self, body: dict[str, Any], status: int = 200) -> None:
+            data = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_POST(self) -> None:  # noqa: N802 - http.server's name
+            length = int(self.headers.get("Content-Length") or 0)
+            try:
+                body = json.loads(self.rfile.read(length) or b"{}")
+                if self.path.rstrip("/") == "/start":
+                    self._reply({"ok": True})
+                elif self.path.rstrip("/") == "/decide":
+                    started = time.perf_counter()
+                    images = {"scene": picture((body.get("images") or {}).get("scene"))}
+                    answer = chooser.decide(body["view"], images)
+                    answer["ms"] = round((time.perf_counter() - started) * 1000, 1)
+                    self._reply(answer)
+                else:
+                    self._reply({"error": "unknown path"}, 404)
+            except Exception as error:  # noqa: BLE001 - answer, never hang the suite
+                self._reply({"error": f"{type(error).__name__}: {error}"[:300]}, 500)
+
+        def log_message(self, *args: Any) -> None:
+            pass
+
+    return Handler
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m mushin.steps.serve", description=__doc__)
+    parser.add_argument("checkpoint")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--device", default="cpu")
+    o = parser.parse_args(argv)
+    server = ThreadingHTTPServer((o.host, o.port), handler_for(Chooser(o.checkpoint, o.device)))
+    print(f"mushin step chooser on http://{o.host}:{o.port}", flush=True)
+    server.serve_forever()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
