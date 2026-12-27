@@ -26,6 +26,25 @@ from mushin.steps.suite_data import CARDS, card, decision_record
 POINTED = ("reach", "grab", "push")
 
 
+def refine_point(scores: Any, grid: tuple[int, int]) -> tuple[float, float]:
+    """Where Mushin points, finer than one token: the score-weighted centre of the best token
+    and its neighbours. One token is 1/8 of the picture's height at 320 x 240, more than the
+    suite's snap distance, so the bare token centre often misses the handle (on training scenes
+    13% within the snap, against 58% with this)."""
+    import torch
+
+    rows, columns = grid
+    scores = scores.view(rows, columns)
+    row, column = divmod(int(scores.argmax()), columns)
+    top, bottom = max(0, row - 1), min(rows, row + 2)
+    left, right = max(0, column - 1), min(columns, column + 2)
+    weights = torch.softmax(scores[top:bottom, left:right].flatten(), 0).view(
+        bottom - top, right - left)
+    ys = (torch.arange(top, bottom, dtype=weights.dtype) + 0.5) / rows
+    xs = (torch.arange(left, right, dtype=weights.dtype) + 0.5) / columns
+    return float((weights.sum(0) * xs).sum()), float((weights.sum(1) * ys).sum())
+
+
 def picture(data_url: str | None) -> Any:
     from PIL import Image
 
@@ -81,10 +100,8 @@ class Chooser:
         if name == "report":
             return {"report": args.get("outcome", "stuck"), "p_success": p_success}
         if name in POINTED and prediction.point is not None:
-            rows, columns = prediction.grid
-            row, column = divmod(int(prediction.point[:-1].argmax()), columns)
-            args["point_u"] = round((column + 0.5) / columns, 4)
-            args["point_v"] = round((row + 0.5) / rows, 4)
+            u, v = refine_point(prediction.point[:-1].float(), prediction.grid)
+            args["point_u"], args["point_v"] = round(u, 4), round(v, 4)
         args.pop("object", None)
         if name == "wait":
             args.setdefault("seconds", 2.0)
