@@ -37,6 +37,7 @@ import io
 import json
 import math
 import multiprocessing
+import os
 import random
 import sys
 import time
@@ -272,14 +273,28 @@ def _rig(name: str) -> Any:
     return arm.rig_named(name)
 
 
+def family_weights() -> dict[str, float]:
+    """``FAMILY_WEIGHTS``, with ``MUSHIN_FAMILY_WEIGHTS`` ("ambiguous=8,twins=5") on top: data
+    aimed at the families a model still loses on (an environment variable so that every worker
+    process sees it)."""
+    weights = dict(FAMILY_WEIGHTS)
+    for item in filter(None, os.environ.get("MUSHIN_FAMILY_WEIGHTS", "").split(",")):
+        name, value = item.split("=")
+        if name.strip() not in weights:
+            raise ValueError(f"unknown family {name!r}")
+        weights[name.strip()] = float(value)
+    return weights
+
+
 def sample_scene(index: int) -> Any:
     """Episode ``index``'s scene from the suite's own scene code, with training seeds."""
     from uzumaki_skills.mushin_eval.suite import FAMILY, ROBOT_GOALS, _drawable, _scene
 
     rng = random.Random(f"{PREFIX}:{index}")
-    names = [n for n in FAMILY_WEIGHTS if n not in EXCLUDED_FAMILIES]
+    weights = family_weights()
+    names = [n for n in weights if n not in EXCLUDED_FAMILIES]
     for attempt in range(20):
-        family = FAMILY[rng.choices(names, [FAMILY_WEIGHTS[n] for n in names])[0]]
+        family = FAMILY[rng.choices(names, [weights[n] for n in names])[0]]
         robot = rng.choices(list(ROBOT_WEIGHTS), list(ROBOT_WEIGHTS.values()))[0]
         goals = [g for g in ROBOT_GOALS[robot] if g in family.goals]
         if not goals:
@@ -502,6 +517,7 @@ def main(argv: list[str] | None = None) -> int:
     if o.shard_episodes and pending:
         write_shard(out, shard, pending)
     stats = {"generator": GENERATOR, "label_version": LABEL_VERSION, "prefix": PREFIX,
+             "family_weights": family_weights(),
              "uzumaki_commit": UZUMAKI_COMMIT, "held_out_body": HELD_OUT_BODY,
              "excluded_families": list(EXCLUDED_FAMILIES),
              "excluded_palettes": list(EXCLUDED_PALETTES),
