@@ -17,9 +17,9 @@ import base64
 import io
 import json
 import sys
-import threading
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
@@ -90,16 +90,18 @@ class Chooser:
 
         self.device = device
         #: One decision at a time: the Qwen backbone keeps per-call state (rope offsets), so
-        #: concurrent requests corrupt each other (index out of bounds on the GPU).
-        self.lock = threading.Lock()
+        #: concurrent requests corrupt each other (index out of bounds on the GPU),
+        #: and every request runs on this one thread: the HTTP server starts a thread per
+        #: request, and each new thread that touches the GPU got its own GPU state, so each
+        #: decision was slower than the last and memory grew until the server was killed.
+        self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="chooser")
         _uzumaki()  # the camera finder
         self.model = saved.load_for_inference(checkpoint, device).eval()
         config = torch.load(checkpoint, map_location="cpu", weights_only=False)["config"]
         self.with_results = bool(config["data"].get("with_results", False))
 
     def decide(self, view: dict[str, Any], images: dict[str, Any]) -> dict[str, Any]:
-        with self.lock:
-            return self._decide(view, images)
+        return self.worker.submit(self._decide, view, images).result()
 
     def _decide(self, view: dict[str, Any], images: dict[str, Any]) -> dict[str, Any]:
         import numpy as np
@@ -158,6 +160,18 @@ class Chooser:
         return {"step": name, "args": args, "p_success": p_success}
 
 
+def memory() -> str:
+    """Server memory, logged with each decision so growth shows in the log."""
+    import resource
+
+    import torch
+
+    text = f"rss {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024} MB"
+    if torch.cuda.is_available():
+        text += f" gpu {torch.cuda.memory_allocated() // 2**20} MB"
+    return text
+
+
 def handler_for(chooser: Chooser) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         def _reply(self, body: dict[str, Any], status: int = 200) -> None:
@@ -179,7 +193,7 @@ def handler_for(chooser: Chooser) -> type[BaseHTTPRequestHandler]:
                     images = {"scene": picture((body.get("images") or {}).get("scene"))}
                     answer = chooser.decide(body["view"], images)
                     answer["ms"] = round((time.perf_counter() - started) * 1000, 1)
-                    print(f"decide {answer['ms']:.0f} ms", file=sys.stderr, flush=True)
+                    print(f"decide {answer['ms']:.0f} ms {memory()}", file=sys.stderr, flush=True)
                     self._reply(answer)
                 else:
                     self._reply({"error": "unknown path"}, 404)
