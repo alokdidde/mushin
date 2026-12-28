@@ -154,6 +154,22 @@ def _observation(record: Mapping[str, Any], images: Mapping[str, Any] | None) ->
     return [*out, Segment("text", text[done:])]
 
 
+#: Short texts for ``segments(short=True)``, by protocol and by skill id. Kept here, not in the
+#: cards, because a card's hash names it in every stored record.
+SHORT_INTRO = {
+    "e2e-steps-v2": ("Pick the robot's next small step toward the goal. b1, b2, ... are handles a "
+                     "camera finder marked; use the one the goal means. Report done only when the "
+                     "picture shows it, no_match if no handle fits, ambiguous if several do."),
+}
+SHORT_TEXT = {
+    "report": "End the goal with an outcome.",
+    "grab": "Close the hand on the marked handle.",
+    "pull": "Pull the held handle toward the robot.",
+    "push": "Push the marked handle's drawer shut.",
+    "wait": "Hold still, e.g. while a hand is in the way.",
+}
+
+
 def segments(
     record: Mapping[str, Any],
     cards: Mapping[str, Any],
@@ -162,6 +178,7 @@ def segments(
     with_results: bool = False,
     patches: bool = False,
     pointing: bool = False,
+    short: bool = False,
 ) -> list[Segment]:
     """The record as segments; ``images`` maps ``scene``/``wrist`` to loaded frames.
 
@@ -177,7 +194,9 @@ def segments(
     task = cards["tasks"][record["protocol"]]
     if pointing:
         record = _without_objects(record)
-    intro = f"{POINTING_INTRO if pointing else task['intro']}\nGoal: {record['task']['goal']}"
+    lead = (task.get("short_intro") or SHORT_INTRO.get(record["protocol"])) if short else None
+    lead = lead or (POINTING_INTRO if pointing else task["intro"])
+    intro = f"{lead}\nGoal: {record['task']['goal']}"
     past = f"\nRecent steps:\n{_history_text(record['history'], with_results)}\n"
     if patches or pointing:
         out = [Segment("text", intro, ("goal",)), Segment("text", "\nObservation: "),
@@ -207,17 +226,25 @@ def segments(
             schema = {**schema, "properties": {
                 k: v for k, v in schema["properties"].items() if k != "object"}}
             tag = ("option", oid, True)
-        out.append(Segment("text", (
-            f"* {oid}: {card['instructions']} Applies when: {card['applies_when']} "
-            f"Inputs: {_inputs_text(schema)}."
-        ), tag))
+        if short:
+            text = card.get("short") or SHORT_TEXT.get(card.get("skill_id"), card["instructions"])
+            out.append(Segment("text", f"* {oid}: {text}", tag))
+        else:
+            out.append(Segment("text", (
+                f"* {oid}: {card['instructions']} Applies when: {card['applies_when']} "
+                f"Inputs: {_inputs_text(schema)}."
+            ), tag))
         for name, spec in (schema.get("properties") or {}).items():
             if "enum" in spec:
                 for index, value in enumerate(spec["enum"]):
                     tag = ("enum", oid, name, index)
                     patch = _patch(record, images, value) if patches and name == "object" else None
+                    line = f"\n  {value}" if short else f"\n  {name} = {value}"
                     if patch is None:
-                        out.append(Segment("text", f"\n  {name} = {value}", tag))
+                        out.append(Segment("text", line, tag))
+                    elif short:
+                        patch.tag = ("look", oid, name, index)
+                        out += [Segment("text", "\n  "), patch, Segment("text", f"{value}", tag)]
                     else:
                         patch.tag = ("look", oid, name, index)
                         out += [Segment("text", f"\n  {name} "), patch,

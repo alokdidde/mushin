@@ -136,7 +136,8 @@ class Mushin:
         started = time.perf_counter()
         backbone = self.model.backbone
         encoded = backbone.encode(segments(record, B.CARDS, images, None, self.results,
-                                           backbone.object_patches, backbone.pointing))
+                                           backbone.object_patches, backbone.pointing,
+        getattr(backbone, "short_text", False)))
         layout = layout_from_tags(encoded.tags)
         with torch.no_grad(), autocast(self.device):
             prediction = self.model(backbone.collate([encoded]), [layout])[0]

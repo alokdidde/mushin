@@ -69,3 +69,27 @@ def test_a_mark_names_a_handle_only_within_the_snap():
     found = {"b1": (0.41, 0.6), "b2": (0.7, 0.3)}
     assert mark_at(found, (0.4, 0.6)) == "b1"
     assert mark_at(found, (0.55, 0.45)) is None
+
+
+def test_short_text_keeps_every_read_out_slot():
+    from mushin.model.sequence import layout_from_tags, segments
+    from mushin.steps.suite_data import CARDS
+
+    record = decision_record(view(), {"b1": (0.41, 0.6), "b2": (0.7, 0.3)})
+
+    def tags(short):
+        found = []
+        for s in segments(record, CARDS, None, None, True, False, False, short=short):
+            if s.tag is not None:
+                found.append((s.tag, len(found)))
+        text = "".join(s.value for s in segments(record, CARDS, None, None, True, False, False,
+                                                  short=short) if s.kind == "text")
+        return layout_from_tags(found), text
+
+    (long_layout, long_text), (short_layout, short_text) = tags(False), tags(True)
+    assert short_layout.option_ids == long_layout.option_ids
+    assert [(o, n, len(p)) for o, n, p in short_layout.enums] == \
+        [(o, n, len(p)) for o, n, p in long_layout.enums]
+    assert [(o, n) for o, n, _ in short_layout.numbers] == \
+        [(o, n) for o, n, _ in long_layout.numbers]
+    assert len(short_text) < 0.7 * len(long_text)

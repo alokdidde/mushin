@@ -101,7 +101,13 @@ class Chooser:
         self.with_results = bool(config["data"].get("with_results", False))
 
     def decide(self, view: dict[str, Any], images: dict[str, Any]) -> dict[str, Any]:
-        return self.worker.submit(self._decide, view, images).result()
+        return self.worker.submit(self._timed, view, images).result()
+
+    def _timed(self, view: dict[str, Any], images: dict[str, Any]) -> dict[str, Any]:
+        started = time.perf_counter()
+        answer = self._decide(view, images)
+        answer["model_ms"] = round((time.perf_counter() - started) * 1000, 1)
+        return answer
 
     def _decide(self, view: dict[str, Any], images: dict[str, Any]) -> dict[str, Any]:
         import numpy as np
@@ -116,7 +122,8 @@ class Chooser:
         record = decision_record(view, found)
         backbone = self.model.backbone
         encoded = backbone.encode(segments(record, CARDS, images, None, self.with_results,
-                                           backbone.object_patches, backbone.pointing))
+                                           backbone.object_patches, backbone.pointing,
+        getattr(backbone, "short_text", False)))
         layout = layout_from_tags(encoded.tags)
         with torch.inference_mode(), autocast(self.device):
             prediction = self.model(padded(backbone.collate([encoded]), backbone.pad_token_id),
@@ -193,7 +200,8 @@ def handler_for(chooser: Chooser) -> type[BaseHTTPRequestHandler]:
                     images = {"scene": picture((body.get("images") or {}).get("scene"))}
                     answer = chooser.decide(body["view"], images)
                     answer["ms"] = round((time.perf_counter() - started) * 1000, 1)
-                    print(f"decide {answer['ms']:.0f} ms {memory()}", file=sys.stderr, flush=True)
+                    line = f"decide {answer['ms']:.0f} ms model {answer['model_ms']:.0f} ms"
+                    print(f"{line} {memory()}", file=sys.stderr, flush=True)
                     self._reply(answer)
                 else:
                     self._reply({"error": "unknown path"}, 404)

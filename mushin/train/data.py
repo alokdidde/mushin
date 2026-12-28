@@ -123,7 +123,8 @@ def make_example(record: dict[str, Any], cards: dict[str, Any], backbone: Backbo
     if frames and data is not None:
         images = {v: Image.open(data / p) for v, p in record["frames"].items() if p is not None}
     encoded = backbone.encode(segments(
-        record, cards, images, rng, with_results, backbone.object_patches, backbone.pointing))
+        record, cards, images, rng, with_results, backbone.object_patches, backbone.pointing,
+        getattr(backbone, "short_text", False)))
     layout = layout_from_tags(encoded.tags)
     return Example(record["record_id"], encoded, layout, targets_for(record, layout))
 

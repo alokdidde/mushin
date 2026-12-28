@@ -1,0 +1,31 @@
+# Speed (Alok, 28 Dec: faster without losing accuracy): the finder run's data and recipe with
+# shorter text and the camera picture as it comes, 320 x 240 (about 580 tokens instead of 1,150).
+# Compare with suite_finder on the same v2 scenes.
+# Step chooser for the Uzumaki end-to-end suite, with a camera finder (Alok's choice, 28 Dec):
+# the suite's finder marks the handles it sees (b1..b6), Mushin gets each mark's place and what
+# the camera shows there (object_patches, ObjectMatch head), picks the mark the goal means and the
+# step. Trained on mushin.steps.suite_data v2 records; served by mushin.steps.serve.
+stage: lora
+init: runs/qwen35_08b_warmup/checkpoint.pt
+backbone: {kind: vlm, name: Qwen/Qwen3.5-0.8B, dtype: bfloat16, attn_implementation: sdpa,
+           object_patches: true, image_side: null,
+           short_text: true}
+head_width: 256
+lora: {rank: 16, alpha: 32, dropout: 0.05}
+data: {dir: data/suite_finder, train_splits: null, limit: 60000, eval_splits: train,
+       eval_limit: 300, frames: true, with_results: true}
+train:
+  device: auto
+  max_steps: 10000             # about 1.3 passes over 60,000 decisions
+  batch_size: 8
+  grad_accum: 1
+  lr: 2.0e-4
+  head_lr: 2.0e-4
+  weight_decay: 0.01
+  warmup_steps: 100
+  log_every: 50
+  checkpoint_minutes: 15
+  workers: 8
+  seed: 0
+loss: {choice: 1.0, brier: 0.1, success: 0.5, params: 2.0}
+out: runs/suite_short320

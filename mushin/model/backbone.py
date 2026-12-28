@@ -36,6 +36,8 @@ class Backbone(nn.Module):
     object_patches: bool = False
     #: Find the object in the scene picture; the text then has no object list.
     pointing: bool = False
+    #: Shorter text for speed: short intro and step descriptions, no repeated "Inputs" lines.
+    short_text: bool = False
 
     def encode_text(self, text: str) -> list[int]:
         raise NotImplementedError
@@ -312,10 +314,12 @@ def tiny_qwen35_config() -> Any:
 def build_backbone(spec: dict[str, Any]) -> Backbone:
     spec = dict(spec)
     patches, pointing = spec.pop("object_patches", False), spec.pop("pointing", False)
+    short = spec.pop("short_text", False)
     if patches and pointing:
         raise ValueError("object_patches needs the object positions that pointing leaves out")
     backbone = _build(spec)
     backbone.object_patches, backbone.pointing = patches, pointing
+    backbone.short_text = short
     return backbone
 
 
