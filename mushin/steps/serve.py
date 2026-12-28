@@ -175,7 +175,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--device", default="cpu")
+    parser.add_argument("--threads", type=int, default=2,
+                        help="CPU threads for torch: the suite's simulator workers share the CPU")
     o = parser.parse_args(argv)
+    import torch
+
+    torch.set_num_threads(o.threads)
     chooser = Chooser(o.checkpoint, o.device)
     warm = {"goal": "Open the drawer.", "decision": 1, "left": 14, "history": [],
             "robot": {"body": "panda", "holding": False, "hand_at": None},
