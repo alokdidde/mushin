@@ -30,6 +30,7 @@ command: >-
 out_dir: runs
 max_hours: 7
 disk_gb: 60
+container_disk_gb: 80     # the data is unpacked on the container disk
 budget_usd: 30
 secrets: [HF_TOKEN]
 env: {MUSHIN_DATA_REPO: alokdidde/mushin-suite-finder-v5, MUSHIN_DATA_DIR: data/suite_finder5,
