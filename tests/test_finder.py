@@ -2,9 +2,6 @@
 
 import numpy as np
 import pytest
-import torch
-
-from mushin.model.head import ObjectMatch
 
 
 def _metal_handle_picture() -> np.ndarray:
@@ -31,6 +28,9 @@ def test_metal_handle_is_marked_on_its_grip() -> None:
 
 
 def test_compare_starts_as_the_plain_match() -> None:
+    torch = pytest.importorskip("torch")
+    from mushin.model.head import ObjectMatch
+
     torch.manual_seed(0)
     plain = ObjectMatch(32, 16)
     compare = ObjectMatch(32, 16, compare=True)
