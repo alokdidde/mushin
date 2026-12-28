@@ -18,4 +18,4 @@ disk_gb: 20
 budget_usd: 3
 secrets: [HF_TOKEN]
 env: {MUSHIN_OUT_REPO: alokdidde/mushin-runs, MUSHIN_OUT_PREFIX: suite-baselines-v2,
-      UZUMAKI_COMMIT: ef1e3e0cfc55bb31eeffdfe81444f37662ed1c96}
+      MUSHIN_SYNC_OUT: 1, UZUMAKI_COMMIT: ef1e3e0cfc55bb31eeffdfe81444f37662ed1c96}
