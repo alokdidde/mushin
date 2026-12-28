@@ -57,6 +57,29 @@ def picture(data_url: str | None) -> Any:
     return Image.open(io.BytesIO(raw)).convert("RGB")
 
 
+#: Inputs are padded at the end to a multiple of this many tokens. The GPU's linear-attention
+#: kernels (flash-linear-attention, Triton) are tuned again for every new length, which took
+#: seconds per decision and grew memory until the server was killed; a few fixed lengths
+#: are tuned once. The model is causal, so padding at the end changes no earlier output.
+BUCKET = 256
+
+
+def padded(batch: dict[str, Any], pad_id: int, bucket: int = BUCKET) -> dict[str, Any]:
+    import torch
+
+    width = batch["input_ids"].shape[1]
+    extra = -width % bucket
+    if not extra:
+        return batch
+    rows = batch["input_ids"].shape[0]
+    out = dict(batch)
+    out["input_ids"] = torch.cat([batch["input_ids"],
+                                  torch.full((rows, extra), pad_id, dtype=torch.long)], 1)
+    for key in ("attention_mask", "image_mask"):
+        out[key] = torch.cat([batch[key], torch.zeros((rows, extra), dtype=batch[key].dtype)], 1)
+    return out
+
+
 class Chooser:
     """One loaded checkpoint; ``decide`` maps a suite view (and its picture) to an answer."""
 
@@ -94,7 +117,8 @@ class Chooser:
                                            backbone.object_patches, backbone.pointing))
         layout = layout_from_tags(encoded.tags)
         with torch.inference_mode(), autocast(self.device):
-            prediction = self.model(backbone.collate([encoded]), [layout])[0]
+            prediction = self.model(padded(backbone.collate([encoded]), backbone.pad_token_id),
+                                    [layout])[0]
         probs = torch.softmax(prediction.choice.float(), -1)
         ids = list(layout.option_ids)
         if ABSTAIN in ids:  # the suite has no "abstain": the best of the rest
