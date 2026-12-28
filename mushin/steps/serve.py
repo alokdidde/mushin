@@ -17,6 +17,7 @@ import base64
 import io
 import json
 import sys
+import threading
 import time
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -65,12 +66,19 @@ class Chooser:
         from mushin.train import checkpoint as saved
 
         self.device = device
+        #: One decision at a time: the Qwen backbone keeps per-call state (rope offsets), so
+        #: concurrent requests corrupt each other (index out of bounds on the GPU).
+        self.lock = threading.Lock()
         _uzumaki()  # the camera finder
         self.model = saved.load_for_inference(checkpoint, device).eval()
         config = torch.load(checkpoint, map_location="cpu", weights_only=False)["config"]
         self.with_results = bool(config["data"].get("with_results", False))
 
     def decide(self, view: dict[str, Any], images: dict[str, Any]) -> dict[str, Any]:
+        with self.lock:
+            return self._decide(view, images)
+
+    def _decide(self, view: dict[str, Any], images: dict[str, Any]) -> dict[str, Any]:
         import numpy as np
         import torch
 
