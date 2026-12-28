@@ -155,6 +155,7 @@ def handler_for(chooser: Chooser) -> type[BaseHTTPRequestHandler]:
                     images = {"scene": picture((body.get("images") or {}).get("scene"))}
                     answer = chooser.decide(body["view"], images)
                     answer["ms"] = round((time.perf_counter() - started) * 1000, 1)
+                    print(f"decide {answer['ms']:.0f} ms", file=sys.stderr, flush=True)
                     self._reply(answer)
                 else:
                     self._reply({"error": "unknown path"}, 404)
@@ -175,7 +176,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--device", default="cpu")
     o = parser.parse_args(argv)
-    server = ThreadingHTTPServer((o.host, o.port), handler_for(Chooser(o.checkpoint, o.device)))
+    chooser = Chooser(o.checkpoint, o.device)
+    warm = {"goal": "Open the drawer.", "decision": 1, "left": 14, "history": [],
+            "robot": {"body": "panda", "holding": False, "hand_at": None},
+            "steps": ["reach", "grab", "pull", "push", "let-go", "wait"]}
+    from PIL import Image
+
+    for _ in range(3):  # first calls build GPU kernels; report how long a decision takes
+        started = time.perf_counter()
+        chooser.decide(warm, {"scene": Image.new("RGB", (320, 240), (90, 90, 90))})
+        print(f"warm-up decision {(time.perf_counter() - started) * 1000:.0f} ms", flush=True)
+    server = ThreadingHTTPServer((o.host, o.port), handler_for(chooser))
     print(f"mushin step chooser on http://{o.host}:{o.port}", flush=True)
     server.serve_forever()
     return 0

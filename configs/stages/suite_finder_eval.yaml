@@ -11,7 +11,7 @@ command: >-
   hf download alokdidde/mushin-runs suite-finder/suite_finder/checkpoint.pt --local-dir runs_in &&
   mkdir -p runs/suite_finder_eval &&
   (python -m mushin.steps.serve runs_in/suite-finder/suite_finder/checkpoint.pt --device cuda > runs/suite_finder_eval/serve.log 2>&1 &) &&
-  sleep 150 &&
+  sleep 240 &&
   MUJOCO_GL=egl PYTHONPATH=third_party/uzumaki/src python -m uzumaki_skills.mushin_eval run
   --out runs/suite_finder_eval/suite --split dev --suite e2e-drawers-v2 --scenes 2100 --robots panda,spot,g1
   --deciders "" --http-url http://127.0.0.1:8765 --http-name mushin
