@@ -99,6 +99,8 @@ class Chooser:
         self.model = saved.load_for_inference(checkpoint, device).eval()
         config = torch.load(checkpoint, map_location="cpu", weights_only=False)["config"]
         self.with_results = bool(config["data"].get("with_results", False))
+        #: Marks carry their length (data v3 on); older checkpoints never saw it.
+        self.with_sizes = bool(config["data"].get("mark_sizes", False))
 
     def decide(self, view: dict[str, Any], images: dict[str, Any]) -> dict[str, Any]:
         return self.worker.submit(self._timed, view, images).result()
@@ -118,8 +120,9 @@ class Chooser:
         from mushin.uzumaki_adapter.planner import number_value
 
         scene = images.get("scene")
-        found = marks(np.asarray(scene)) if scene is not None else {}
-        record = decision_record(view, found)
+        sizes: dict[str, int] = {}
+        found = marks(np.asarray(scene), sizes) if scene is not None else {}
+        record = decision_record(view, found, sizes=sizes if self.with_sizes else None)
         backbone = self.model.backbone
         encoded = backbone.encode(segments(record, CARDS, images, None, self.with_results,
                                            backbone.object_patches, backbone.pointing,

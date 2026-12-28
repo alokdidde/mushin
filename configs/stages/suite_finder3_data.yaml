@@ -1,0 +1,20 @@
+# Finder records v3 (Alok, 28 Dec: fix twins and ambiguous): as suite-finder-data, plus each
+# mark's length as the finder measures it ("the smaller handle"). Fixed 30 workers on 32 vCPU:
+# inside a pod nproc can count the host's cores.
+name: suite-finder3-data
+image: runpod/base:1.0.2-ubuntu2404
+extras: sim,dev
+resources:
+  min_gpu_gb: 0
+  min_vcpus: 32
+  core_hours_per_unit: 1
+work_units: 60              # thousands of decisions
+command: >-
+  MUJOCO_GL=egl python -m mushin.steps.suite_data --out data/suite_finder3 --episodes 17000 --workers 30 --shard-episodes 500
+out_dir: data/suite_finder3
+max_hours: 4
+disk_gb: 20
+budget_usd: 5
+secrets: [HF_TOKEN]
+env: {MUSHIN_OUT_REPO: alokdidde/mushin-suite-finder-v3, MUSHIN_OUT_REPO_TYPE: dataset,
+      MUSHIN_RESUME: 1, UZUMAKI_COMMIT: ef1e3e0cfc55bb31eeffdfe81444f37662ed1c96}

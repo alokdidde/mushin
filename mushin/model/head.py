@@ -39,6 +39,12 @@ class Prediction:
     grid: tuple[int, int] | None = None  # rows and columns of the scene tokens
 
 
+#: Inputs of the fit count: logsumexp, soft count, best and second-best margin, "no marks".
+FIT_FEATURES = 5
+#: Most values an "outcome" parameter has (done, no_match, ambiguous, unreachable, stuck).
+OUTCOME_SLOTS = 8
+
+
 class ObjectMatch(nn.Module):
     """Scores each object's picture feature against the request. The language model alone did not
     learn this link in the 2,500-decision pilots; a bilinear score learns it from 700 pairs."""
@@ -71,6 +77,13 @@ class DecisionHead(nn.Module):
         self.enum_query = nn.Linear(hidden_size, width)
         self.enum_key = nn.Linear(hidden_size, width)
         self.match = ObjectMatch(hidden_size, width) if match else None
+        # How many marked objects fit the request, and how well, for an "outcome" parameter:
+        # "nothing fits" and "two fit" look alike to the enum query, which never sees the match
+        # scores. Zero at first, so older checkpoints load and answer as before.
+        self.fit_count = nn.Linear(FIT_FEATURES, OUTCOME_SLOTS) if match else None
+        if self.fit_count is not None:
+            nn.init.zeros_(self.fit_count.weight)
+            nn.init.zeros_(self.fit_count.bias)
         # Fitted on the calibration split (mushin.train.calibrate); 1.0 until then.
         self.register_buffer("choice_temperature", torch.ones(()))
         self.register_buffer("success_temperature", torch.ones(()))
@@ -96,6 +109,8 @@ class DecisionHead(nn.Module):
             (o, name, scaled_dot(self.enum_query(h[layout.options[o]]), self.enum_key(h[ps])))
             for o, name, ps in layout.enums
         ]
+        if self.fit_count is not None and layout.goal is not None:
+            enums = self._outcome_from_fits(hidden, layout, looks or {}, enums)
         if self.match is not None and looks and layout.goal is not None:
             fits = torch.zeros_like(choice)
             for n, (o, name, logits) in enumerate(enums):
@@ -117,6 +132,28 @@ class DecisionHead(nn.Module):
         return Prediction(layout.option_ids, choice / self.choice_temperature,
                           success / self.success_temperature, numbers, enums,
                           point, layout.scene and layout.scene[1:])
+
+
+    def _outcome_from_fits(self, hidden: torch.Tensor, layout: Layout,
+                           looks: dict[int, torch.Tensor],
+                           enums: list[tuple[int, str, torch.Tensor]]
+                           ) -> list[tuple[int, str, torch.Tensor]]:
+        if not any(name == "outcome" for _, name, _ in enums):
+            return enums
+        slots = next((s for s in layout.looks.values() if s), None)
+        if slots and all(p in looks for p in slots.values()):
+            scores, none = self.match(hidden[layout.goal],
+                                      torch.stack([looks[p] for p in slots.values()]))
+            margin = scores - none
+            top = margin.topk(min(2, margin.numel())).values
+            second = top[1] if top.numel() > 1 else margin.new_tensor(-10.0)
+            features = torch.stack([margin.logsumexp(0), torch.sigmoid(margin).sum(),
+                                    top[0], second, margin.new_tensor(0.0)])
+        else:  # no marks at all
+            features = hidden.new_tensor([0.0, 0.0, 0.0, 0.0, 1.0], dtype=torch.float32)
+        bias = self.fit_count(features.float())
+        return [(o, name, logits + bias[: logits.numel()].to(logits.dtype))
+                if name == "outcome" else (o, name, logits) for o, name, logits in enums]
 
 
 class MushinModel(nn.Module):

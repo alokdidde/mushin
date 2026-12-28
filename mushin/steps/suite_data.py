@@ -52,7 +52,7 @@ from mushin.schema import ABSTAIN, SCHEMA_ID, option_id, validate_record
 
 PREFIX = "mushin-train-e2e"
 PROTOCOL = "e2e-steps-v2"
-GENERATOR = "suite-steps-v2"
+GENERATOR = "suite-steps-v3"  # v3: each mark's length_px
 LABEL_VERSION = "fair-teacher-v2"
 HELD_OUT_BODY = "spot"
 #: Families of colours never trained on, and palettes that bring them in.
@@ -213,7 +213,8 @@ class Recorder:
         from uzumaki_skills.mushin_eval.loop import Decision
 
         assert truth is not None
-        found = marks(images["scene"])
+        sizes: dict[str, int] = {}
+        found = marks(images["scene"], sizes)
         best, params = fair_teacher(view, truth)
         if "point_u" in params:
             # The robot can only aim at a mark; when the finder missed the handle, the teacher
@@ -228,7 +229,7 @@ class Recorder:
             taken_params = self._random_params(taken, found)
             source = "explore"
         self.moments.append({"view": json.loads(json.dumps(view)), "picture": images["scene"],
-                             "marks": found, "truth": dict(truth), "best": best,
+                             "marks": found, "sizes": sizes, "truth": dict(truth), "best": best,
                              "params": params, "taken": taken, "taken_params": taken_params,
                              "source": source})
         taken_params = {k: v for k, v in taken_params.items() if k != "object"}
@@ -319,13 +320,17 @@ def _history(view_history: list[dict[str, Any]], first: int) -> list[dict[str, A
     return out
 
 
-def marks(picture: Any) -> dict[str, tuple[float, float]]:
+def marks(picture: Any, sizes: dict[str, int] | None = None) -> dict[str, tuple[float, float]]:
     """The handles the camera finder sees in the picture (an RGB uint8 array), as marks
-    ``b1``.. in reading order (top to bottom, left to right), with their place in the picture."""
+    ``b1``.. in reading order (top to bottom, left to right), with their place in the picture.
+    ``sizes``, when given, is filled with each mark's length in pixels (as the finder measures
+    it), so "the smaller handle" can be told apart."""
     from uzumaki_skills.mushin_eval.finder import find_bars
 
     bars = sorted(find_bars(picture, grey=True), key=lambda b: -b.pixels)[: len(MARKS)]
     bars.sort(key=lambda b: (round(b.v, 2), b.u))
+    if sizes is not None:
+        sizes.update({name: round(b.length_px) for name, b in zip(MARKS, bars, strict=False)})
     return {name: (b.u, b.v) for name, b in zip(MARKS, bars, strict=False)}
 
 
@@ -341,7 +346,8 @@ def mark_at(found: dict[str, tuple[float, float]], point: Any) -> str | None:
 
 
 def decision_record(view: dict[str, Any], found: dict[str, tuple[float, float]],
-                    record_id: str = "live/0", at: int | None = None) -> dict[str, Any]:
+                    record_id: str = "live/0", at: int | None = None,
+                    sizes: dict[str, int] | None = None) -> dict[str, Any]:
     """The part of a record the model reads, from the suite's view and the finder's marks: the
     same for training and for the server, so the two can't drift apart."""
     at = view["decision"] - 1 if at is None else at
@@ -353,7 +359,9 @@ def decision_record(view: dict[str, Any], found: dict[str, tuple[float, float]],
                         "gripper_state": "holding" if holding else "not holding",
                         "body": view["robot"]["body"], "hand_at": view["robot"]["hand_at"],
                         "decision": view["decision"], "left": view["left"],
-                        "objects": {name: {"image": [round(u, 4), round(v, 4)]}
+                        "objects": {name: {"image": [round(u, 4), round(v, 4)],
+                                           **({"length_px": sizes[name]}
+                                              if sizes and name in sizes else {})}
                                     for name, (u, v) in found.items()}},
         "history": _history(view["history"], max(0, at - len(view["history"]))),
         "options": [{"option_id": option_id(n, 1), "kind": "skill", "skill_id": n,
@@ -381,7 +389,7 @@ def make_record(scene: Any, moment: dict[str, Any], at: int, frame: str | None
         "uv": {} if target is None else {"target": [round(float(x), 4) for x in target]},
         "mark": params.get("object"), "held": bool(view["robot"]["holding"])}
     episode_id = scene.scene_id + "-" + scene.seed.rsplit(":", 1)[1]
-    seen = decision_record(view, moment["marks"], f"{episode_id}/{at}", at)
+    seen = decision_record(view, moment["marks"], f"{episode_id}/{at}", at, moment.get("sizes"))
     record = {
         "schema": SCHEMA_ID, "episode_id": episode_id, "body": scene.robot,
         "seed": scene.seed.replace(":", "-"),
