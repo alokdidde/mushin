@@ -1,0 +1,30 @@
+# The finder design (Alok, 28 Dec): train on mushin-suite-finder-v1, then the harder v2 suite on
+# this GPU: 2,100 dev scenes, Mushin over HTTP against rules, recipe and ceiling, real and blank
+# pictures. Pass mark: half the rules-to-ceiling gap on v2.
+name: suite-finder
+image: runpod/base:1.0.2-cuda1281-ubuntu2404
+extras: train,gpu,sim
+allow_spot: false
+resources: {min_gpu_gb: 24, min_vcpus: 8, est_hours_per_unit: 4.5}   # unit: 10,000 updates + the v2 suite
+work_units: 1
+command: >-
+  python -m mushin.data.finalize data/suite_finder --config configs/data_m0.yaml &&
+  hf download alokdidde/mushin-runs --include "sft-warmup/*" --local-dir runs_in &&
+  mkdir -p runs/qwen35_08b_warmup &&
+  cp runs_in/sft-warmup/qwen35_08b_warmup/checkpoint.pt runs/qwen35_08b_warmup/ &&
+  python -m mushin.train.sft --config configs/suite_finder.yaml &&
+  rm -r runs/qwen35_08b_warmup &&
+  (python -m mushin.steps.serve runs/suite_finder/checkpoint.pt --device cuda > runs/suite_finder/serve.log 2>&1 &) &&
+  sleep 120 &&
+  MUJOCO_GL=egl PYTHONPATH=third_party/uzumaki/src python -m uzumaki_skills.mushin_eval run
+  --out runs/suite_finder/suite --split dev --suite e2e-drawers-v2 --scenes 2100 --robots panda,spot,g1
+  --deciders recipe,rules,ceiling --http-url http://127.0.0.1:8765 --http-name mushin
+  --knockouts none,blank --jobs 6
+out_dir: runs
+max_hours: 9
+disk_gb: 40
+budget_usd: 9
+secrets: [HF_TOKEN]
+env: {MUSHIN_DATA_REPO: alokdidde/mushin-suite-finder-v1, MUSHIN_DATA_DIR: data/suite_finder,
+      MUSHIN_OUT_REPO: alokdidde/mushin-runs, MUSHIN_OUT_PREFIX: suite-finder, MUSHIN_SYNC_OUT: 1,
+      UZUMAKI_COMMIT: ef1e3e0cfc55bb31eeffdfe81444f37662ed1c96}

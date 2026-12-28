@@ -6,7 +6,8 @@ The suite's ``Http`` chooser posts ``/start`` with ``{"goal", "robot"}`` and ``/
 ``{"view", "images": {"scene": "data:image/png;base64,..."}}``; the answer is
 ``{"step", "args", "p_success"}`` or ``{"report", "p_success"}``. The view becomes a record with
 ``mushin.steps.suite_data.decision_record``, the same function that made the training records.
-A target is the centre of the picture token Mushin points at.
+The suite's camera finder marks the handles (``suite_data.marks``); Mushin picks a mark and the
+server sends its place in the picture as the target.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from mushin.schema import ABSTAIN
-from mushin.steps.suite_data import CARDS, card, decision_record
+from mushin.steps.suite_data import CARDS, _uzumaki, card, decision_record, marks
 
 POINTED = ("reach", "grab", "push")
 
@@ -64,18 +65,22 @@ class Chooser:
         from mushin.train import checkpoint as saved
 
         self.device = device
+        _uzumaki()  # the camera finder
         self.model = saved.load_for_inference(checkpoint, device).eval()
         config = torch.load(checkpoint, map_location="cpu", weights_only=False)["config"]
         self.with_results = bool(config["data"].get("with_results", False))
 
     def decide(self, view: dict[str, Any], images: dict[str, Any]) -> dict[str, Any]:
+        import numpy as np
         import torch
 
         from mushin.model.sequence import layout_from_tags, segments
         from mushin.train.sft import autocast
         from mushin.uzumaki_adapter.planner import number_value
 
-        record = decision_record(view)
+        scene = images.get("scene")
+        found = marks(np.asarray(scene)) if scene is not None else {}
+        record = decision_record(view, found)
         backbone = self.model.backbone
         encoded = backbone.encode(segments(record, CARDS, images, None, self.with_results,
                                            backbone.object_patches, backbone.pointing))
@@ -97,13 +102,25 @@ class Chooser:
                 args[field] = round(number_value(logits, schema[field]), 4)
         for at, field, logits in prediction.enums:
             if at == best and field in schema and "enum" in schema[field]:
-                args[field] = schema[field]["enum"][int(logits.argmax())]
+                values = schema[field]["enum"]
+                scores = logits.float().cpu().clone()
+                if field == "object":  # only marks the finder gave
+                    for k, value in enumerate(values):
+                        if value not in found:
+                            scores[k] = -float("inf")
+                    if not found:
+                        continue
+                args[field] = values[int(scores.argmax())]
         if name == "report":
             return {"report": args.get("outcome", "stuck"), "p_success": p_success}
-        if name in POINTED and prediction.point is not None:
+        mark = args.pop("object", None)
+        if name in POINTED and mark in found:
+            args["point_u"], args["point_v"] = (round(x, 4) for x in found[mark])
+        elif name in POINTED and prediction.point is not None:
             u, v = refine_point(prediction.point[:-1].float(), prediction.grid)
             args["point_u"], args["point_v"] = round(u, 4), round(v, 4)
-        args.pop("object", None)
+        if name in POINTED and "point_u" not in args:  # nothing marked: say so honestly
+            return {"report": "no_match", "p_success": 0.0}
         if name == "wait":
             args.setdefault("seconds", 2.0)
         return {"step": name, "args": args, "p_success": p_success}

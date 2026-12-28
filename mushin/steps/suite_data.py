@@ -9,12 +9,19 @@ The suite (``uzumaki_skills.mushin_eval``) gives the chooser the goal in words, 
 picture, the robot's body and whether it holds something, the step cards (targets are points in
 the picture) and the last 4 steps with their results. Mushin is trained on that same view, made
 by the suite's own scene code and goal loop, so nothing differs between training and test but
-the seeds:
+the seeds.
+
+Handles are found by an ordinary camera finder (the suite's own, ``finder.find_bars``, colour
+and grey bars, no words): it marks up to six bars ``b1``..``b6`` by their place in the picture,
+and Mushin gets each one's place and what the camera shows there (``object_patches``). Mushin
+says which mark the goal means and which step to take; the server turns the mark back into a
+point. No colour words reach Mushin: it must see which mark fits.
 
 - seeds start with ``mushin-train-e2e``, never the suite's ``e2e-practice``, ``e2e-dev`` or its
   secret held-out prefix;
-- the ``new-looks`` family (colours never trained on) is never drawn;
+- colours never trained on (the ``new`` and ``mixed`` palettes) are never drawn;
 - Spot is never drawn: it is the body kept out of training.
+
 
 The teacher knows only what a careful robot could: where the meant handle is in the picture and
 how far its drawer is open (both visible), and whether the words fit no handle or two. Trouble
@@ -44,39 +51,48 @@ from mushin.data.labels import SOFT_TEMPERATURE, parameter_labels
 from mushin.schema import ABSTAIN, SCHEMA_ID, option_id, validate_record
 
 PREFIX = "mushin-train-e2e"
-PROTOCOL = "e2e-steps-v1"
-GENERATOR = "suite-steps-v1"
-LABEL_VERSION = "fair-teacher-v1"
+PROTOCOL = "e2e-steps-v2"
+GENERATOR = "suite-steps-v2"
+LABEL_VERSION = "fair-teacher-v2"
 HELD_OUT_BODY = "spot"
-EXCLUDED_FAMILIES = ("new-looks",)
+#: Families of colours never trained on, and palettes that bring them in.
+EXCLUDED_FAMILIES = ("new-looks", "dim-new", "crowded")
+EXCLUDED_PALETTES = ("new", "mixed")
 ROBOT_WEIGHTS = {"panda": 4, "g1": 1}
 #: Families drawn more often: the ones the rules lose most on, and every kind of trouble.
 FAMILY_WEIGHTS = {"one-drawer": 1, "metal-handle": 2, "several": 3, "twins": 2, "lighting": 2,
-                  "no-match": 1.5, "ambiguous": 1.5, "slip": 1.5, "stuck": 1.5, "jammed": 1.5,
-                  "moved": 1.5, "hand": 1.5, "combined": 2}
+                  "no-match": 2.5, "ambiguous": 2, "slip": 1.5, "stuck": 1.5, "jammed": 1.5,
+                  "moved": 1.5, "hand": 1.5, "combined": 2, "metal-row": 2, "missed-grip": 1.5,
+                  "already-done": 1.5, "out-of-reach": 1.5, "combined-hard": 2}
+#: Marks the camera finder can give, at most.
+MARKS = tuple(f"b{k}" for k in range(1, 7))
+#: How far a mark may be from a handle to name it (the suite's snap: fraction of the height,
+#: across scaled by the picture's 4:3 shape).
+SNAP = 0.06
+ASPECT = 320 / 240
 WAIT_S = 2.0
 OPEN_PULL_M = 0.065
-TARGET = "handle"
 STEPS = ("reach", "grab", "pull", "push", "let-go", "wait")
 OUTCOMES = ("done", "no_match", "ambiguous", "unreachable", "stuck")
-NEAR = 0.7
+NEAR = 0.8
 OTHER = 0.5
 ABSTAIN_VALUE = 0.1
-POINT = {"type": "string", "enum": [TARGET],
-         "description": "Where: a point on the handle in the scene picture."}
+POINT = {"type": "string", "enum": list(MARKS),
+         "description": "Which handle: one the camera finder marked (observation objects)."}
 INTRO = ("You choose the next small step for a robot arm working on one short goal. You see the "
          "robot's camera picture, the goal in words, the robot's own state, the steps it can "
-         "take and what its last steps did. Code moves the arm and checks every step. Point at "
-         "the handle the goal means; say done only when the picture shows the goal is finished; "
-         "report no_match if no handle fits the words and ambiguous if more than one does.")
+         "take and what its last steps did. A camera finder marks the handles it sees (b1, "
+         "b2, ...); code moves the arm and checks every step. Pick the mark of the handle the "
+         "goal means; say done only when the picture shows the goal is finished; report "
+         "no_match if no handle fits the words and ambiguous if more than one does.")
 CARD_TEXT = {
-    "reach": ("Bring the open hand above the handle at that point in the picture.",
+    "reach": ("Bring the open hand above the marked handle.",
               {"object": POINT}),
-    "grab": ("Close the hand on the handle at that point; done only if it really holds it.",
+    "grab": ("Close the hand on the marked handle; done only if it really holds it.",
              {"object": POINT}),
     "pull": ("Pull the held handle toward the robot by distance_m; reports how far it moved.",
              {"distance_m": {"type": "number", "minimum": 0.005, "maximum": 0.1}}),
-    "push": ("Push the handle or drawer front at that point shut by up to distance_m.",
+    "push": ("Push the marked handle's drawer shut by up to distance_m.",
              {"object": POINT, "distance_m": {"type": "number", "minimum": 0.005,
                                               "maximum": 0.1}}),
     "let-go": ("Open the hand and move it away.", {}),
@@ -169,7 +185,7 @@ def option_values(view: dict[str, Any], best: str, params: dict[str, Any]) -> di
             out[step] = 0.0
         elif step == "let-go" and holding and best == "pull":
             out[step] = 0.2
-        elif (step == "reach" and best == "grab") or step == "wait":
+        elif step == "reach" and best == "grab":
             out[step] = NEAR
         else:
             out[step] = OTHER
@@ -197,28 +213,39 @@ class Recorder:
         from uzumaki_skills.mushin_eval.loop import Decision
 
         assert truth is not None
+        found = marks(images["scene"])
         best, params = fair_teacher(view, truth)
+        if "point_u" in params:
+            # The robot can only aim at a mark; when the finder missed the handle, the teacher
+            # still acts (on the handle itself), but the record has no right mark.
+            mark = mark_at(found, (params["point_u"], params["point_v"]))
+            params = {**params, "object": mark}
+            if mark is not None:
+                params["point_u"], params["point_v"] = found[mark]
         taken, taken_params, source = best, params, "rule"
         if self.rng.random() < self.epsilon and best != "report":
             taken = self.rng.choice([s for s in STEPS if s in view["steps"]])
-            taken_params = self._random_params(taken, truth)
+            taken_params = self._random_params(taken, found)
             source = "explore"
         self.moments.append({"view": json.loads(json.dumps(view)), "picture": images["scene"],
-                             "truth": dict(truth), "best": best, "params": params,
-                             "taken": taken, "taken_params": taken_params, "source": source})
+                             "marks": found, "truth": dict(truth), "best": best,
+                             "params": params, "taken": taken, "taken_params": taken_params,
+                             "source": source})
+        taken_params = {k: v for k, v in taken_params.items() if k != "object"}
         if taken == "report":
             return Decision(report=taken_params["outcome"])
         return Decision(step=taken, args=taken_params)
 
-    def _random_params(self, step: str, truth: dict[str, Any]) -> dict[str, Any]:
+    def _random_params(self, step: str, found: dict[str, tuple[float, float]]
+                       ) -> dict[str, Any]:
         out: dict[str, Any] = {}
         if step in ("reach", "grab", "push"):
-            if truth.get("target_uv") and self.rng.random() < 0.5:
-                u, v = truth["target_uv"]
-                u, v = u + self.rng.uniform(-0.03, 0.03), v + self.rng.uniform(-0.03, 0.03)
+            if found:
+                mark = self.rng.choice(sorted(found))
+                u, v = found[mark]
             else:
-                u, v = self.rng.uniform(0.15, 0.85), self.rng.uniform(0.2, 0.8)
-            out = {"point_u": round(min(max(u, 0), 1), 4), "point_v": round(min(max(v, 0), 1), 4)}
+                mark, u, v = None, self.rng.uniform(0.15, 0.85), self.rng.uniform(0.2, 0.8)
+            out = {"object": mark, "point_u": round(u, 4), "point_v": round(v, 4)}
         if step in ("pull", "push"):
             out["distance_m"] = round(self.rng.uniform(0.01, 0.08), 4)
         if step == "wait":
@@ -259,6 +286,8 @@ def sample_scene(index: int) -> Any:
         goal = rng.choice(goals)
         drawn = _scene("train", PREFIX, robot, goal, family, index * 20 + attempt)
         scene = drawn[rng.randrange(len(drawn))]
+        if scene.situation.get("palette") in EXCLUDED_PALETTES:
+            continue
         if _drawable(scene, _rig(robot)):
             return scene
     return None
@@ -278,7 +307,6 @@ def _history(view_history: list[dict[str, Any]], first: int) -> list[dict[str, A
         args = dict(h.get("args") or {})
         params = {k: v for k, v in args.items() if not k.startswith("point")}
         if any(k.startswith("point") for k in args):
-            params["object"] = TARGET
             params["point"] = [args.get("point_u"), args.get("point_v")]
         result = {"tool": h["step"], "status": "ok" if h["done"] else "failed",
                   "reason": h.get("reason")}
@@ -291,10 +319,31 @@ def _history(view_history: list[dict[str, Any]], first: int) -> list[dict[str, A
     return out
 
 
-def decision_record(view: dict[str, Any], record_id: str = "live/0", at: int | None = None
-                    ) -> dict[str, Any]:
-    """The part of a record the model reads, from the suite's view: the same for training and
-    for the server, so the two can't drift apart."""
+def marks(picture: Any) -> dict[str, tuple[float, float]]:
+    """The handles the camera finder sees in the picture (an RGB uint8 array), as marks
+    ``b1``.. in reading order (top to bottom, left to right), with their place in the picture."""
+    from uzumaki_skills.mushin_eval.finder import find_bars
+
+    bars = sorted(find_bars(picture, grey=True), key=lambda b: -b.pixels)[: len(MARKS)]
+    bars.sort(key=lambda b: (round(b.v, 2), b.u))
+    return {name: (b.u, b.v) for name, b in zip(MARKS, bars, strict=False)}
+
+
+def gap(a: Any, b: Any) -> float:
+    return math.hypot((a[0] - b[0]) * ASPECT, a[1] - b[1])
+
+
+def mark_at(found: dict[str, tuple[float, float]], point: Any) -> str | None:
+    """The mark that names the handle at ``point``: the nearest one within the snap."""
+    near = [(gap(uv, point), name) for name, uv in found.items()]
+    near = [n for n in near if n[0] <= SNAP]
+    return min(near)[1] if near else None
+
+
+def decision_record(view: dict[str, Any], found: dict[str, tuple[float, float]],
+                    record_id: str = "live/0", at: int | None = None) -> dict[str, Any]:
+    """The part of a record the model reads, from the suite's view and the finder's marks: the
+    same for training and for the server, so the two can't drift apart."""
     at = view["decision"] - 1 if at is None else at
     holding = bool(view["robot"]["holding"])
     return {
@@ -303,7 +352,9 @@ def decision_record(view: dict[str, Any], record_id: str = "live/0", at: int | N
         "observation": {"observation_id": "latest",
                         "gripper_state": "holding" if holding else "not holding",
                         "body": view["robot"]["body"], "hand_at": view["robot"]["hand_at"],
-                        "decision": view["decision"], "left": view["left"]},
+                        "decision": view["decision"], "left": view["left"],
+                        "objects": {name: {"image": [round(u, 4), round(v, 4)]}
+                                    for name, (u, v) in found.items()}},
         "history": _history(view["history"], max(0, at - len(view["history"]))),
         "options": [{"option_id": option_id(n, 1), "kind": "skill", "skill_id": n,
                      "skill_version": 1, "card_sha256": SHA[n]}
@@ -322,21 +373,15 @@ def make_record(scene: Any, moment: dict[str, Any], at: int, frame: str | None
     outcomes = {o: {"success": v >= NEAR, "primary": None} for o, v in values.items()}
     outcomes[ABSTAIN] = {"success": None, "primary": "abstained"}
     labels_params: dict[str, Any] = {}
-    oracle = {k: v for k, v in params.items() if not k.startswith("point")}
-    if best == "report":
-        labels_params[teacher_oid] = parameter_labels(card("report")["input_schema"], oracle)
-    elif "distance_m" in oracle:
+    oracle = {k: v for k, v in params.items() if not k.startswith("point") and v is not None}
+    if oracle:
         labels_params[teacher_oid] = parameter_labels(card(best)["input_schema"], oracle)
-    holding = bool(view["robot"]["holding"])
-    pointing: dict[str, Any] = {"uv": {}, "visible_px": {"scene": {}}, "held": holding}
-    if truth["expected"] == "no_match":
-        pointing["named_object"] = None
-    elif truth.get("target_uv") and truth["expected"] != "ambiguous":
-        pointing["named_object"] = TARGET
-        pointing["uv"] = {TARGET: [round(float(x), 4) for x in truth["target_uv"]]}
-        pointing["visible_px"] = {"scene": {TARGET: 100}}
+    target = truth.get("target_uv")
+    pointing: dict[str, Any] = {
+        "uv": {} if target is None else {"target": [round(float(x), 4) for x in target]},
+        "mark": params.get("object"), "held": bool(view["robot"]["holding"])}
     episode_id = scene.scene_id + "-" + scene.seed.rsplit(":", 1)[1]
-    seen = decision_record(view, f"{episode_id}/{at}", at)
+    seen = decision_record(view, moment["marks"], f"{episode_id}/{at}", at)
     record = {
         "schema": SCHEMA_ID, "episode_id": episode_id, "body": scene.robot,
         "seed": scene.seed.replace(":", "-"),
@@ -363,7 +408,7 @@ def make_record(scene: Any, moment: dict[str, Any], at: int, frame: str | None
     return record
 
 
-UZUMAKI_COMMIT = "a948163e3d26a3c0ebbae29aa0a41eeb33063a0b"
+UZUMAKI_COMMIT = "ef1e3e0cfc55bb31eeffdfe81444f37662ed1c96"
 
 
 def _job(job: tuple[int, float]) -> dict[str, Any]:
@@ -451,6 +496,7 @@ def main(argv: list[str] | None = None) -> int:
     stats = {"generator": GENERATOR, "label_version": LABEL_VERSION, "prefix": PREFIX,
              "uzumaki_commit": UZUMAKI_COMMIT, "held_out_body": HELD_OUT_BODY,
              "excluded_families": list(EXCLUDED_FAMILIES),
+             "excluded_palettes": list(EXCLUDED_PALETTES),
              "seconds": round(time.monotonic() - started, 1), **counts}
     (out / "stats.json").write_text(json.dumps(stats, indent=2))
     print(json.dumps(stats))

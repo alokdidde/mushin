@@ -4,7 +4,7 @@ import pytest
 
 pytest.importorskip("uzumaki_skills.mushin_eval")
 
-from mushin.steps.suite_data import decision_record, fair_teacher, option_values  # noqa: E402
+from mushin.steps.suite_data import decision_record, fair_teacher, mark_at, option_values  # noqa: E402
 
 VIEW = {"goal": "Open the drawer with the blue handle.", "decision": 3, "left": 12,
         "robot": {"body": "panda", "holding": False, "hand_at": None},
@@ -56,9 +56,16 @@ def test_values_rank_the_teacher_first():
 def test_the_record_holds_only_what_the_suite_shows():
     past = [{"step": "pull", "args": {"distance_m": 0.06}, "done": True, "reason": None,
              "moved_m": 0.058}]
-    record = decision_record(view(history=past))
+    record = decision_record(view(history=past), {"b1": (0.41, 0.6), "b2": (0.7, 0.3)})
     text = repr(record)
-    for secret in ("target_uv", "opening_m", "expected", "trouble", "0.4, 0.6"):
+    for secret in ("target_uv", "opening_m", "expected", "trouble"):
         assert secret not in text
     assert record["history"][0]["tool_results"][0]["moved_m"] == 0.058
     assert [o["option_id"] for o in record["options"]][-2:] == ["report@1", "abstain"]
+    assert record["observation"]["objects"]["b1"] == {"image": [0.41, 0.6]}
+
+
+def test_a_mark_names_a_handle_only_within_the_snap():
+    found = {"b1": (0.41, 0.6), "b2": (0.7, 0.3)}
+    assert mark_at(found, (0.4, 0.6)) == "b1"
+    assert mark_at(found, (0.55, 0.45)) is None
