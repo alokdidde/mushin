@@ -132,6 +132,12 @@ class Chooser:
         ids = list(layout.option_ids)
         if ABSTAIN in ids:  # the suite has no "abstain": the best of the rest
             probs[ids.index(ABSTAIN)] = -1.0
+        if not found and prediction.point is None:
+            # Nothing to aim at (the finder saw no handle, e.g. a hand covers it): take the best
+            # step that needs no mark (wait, let go, report) instead of giving up at once.
+            for k, oid in enumerate(ids):
+                if oid.split("@")[0] in POINTED:
+                    probs[k] = -1.0
         best = int(probs.argmax())
         name = ids[best].split("@")[0]
         success = torch.sigmoid(prediction.success.float())
