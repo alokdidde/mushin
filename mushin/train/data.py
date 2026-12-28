@@ -132,10 +132,14 @@ def make_example(record: dict[str, Any], cards: dict[str, Any], backbone: Backbo
 class DecisionDataset(torch.utils.data.Dataset):
     def __init__(self, records: list[dict[str, Any]], cards: dict[str, Any], backbone: Backbone,
                  data: Path | None, shuffle_options: bool, frames: bool = True,
-                 seed: int = 0, with_results: bool = False) -> None:
+                 seed: int = 0, with_results: bool = False, result_dropout: float = 0.0
+                 ) -> None:
         self.records, self.cards, self.backbone = records, cards, backbone
         self.data, self.shuffle, self.frames = data, shuffle_options, frames
         self.with_results = with_results  # show earlier steps' tool results
+        #: Share of training examples shown without those results (the steps stay), so the
+        #: model checks the picture (is the drawer really open?) instead of trusting them.
+        self.result_dropout = result_dropout
         self.rng = random.Random(seed)
 
     def __len__(self) -> int:
@@ -143,8 +147,12 @@ class DecisionDataset(torch.utils.data.Dataset):
 
     def __getitem__(self, index: int) -> Example:
         rng = random.Random(self.rng.random()) if self.shuffle else None
+        results = self.with_results
+        drop = self.result_dropout
+        if results and rng is not None and drop and rng.random() < drop:
+            results = False
         return make_example(self.records[index], self.cards, self.backbone, self.data, rng,
-                            self.frames, self.with_results)
+                            self.frames, results)
 
 
 def collate(backbone: Backbone):

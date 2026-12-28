@@ -109,7 +109,8 @@ def loaders(config: dict[str, Any], model: MushinModel) -> tuple[Any, Any]:
     make = collate(model.backbone)
     train = torch.utils.data.DataLoader(
         DecisionDataset(train_records, cards, model.backbone, data, True, frames,
-                        config["train"].get("seed", 0), results),
+                        config["train"].get("seed", 0), results,
+                        float(config["data"].get("result_dropout", 0.0))),
         batch_size=batch, shuffle=True, collate_fn=make, num_workers=workers,
         generator=torch.Generator().manual_seed(config["train"].get("seed", 0)),
     )

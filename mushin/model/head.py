@@ -47,9 +47,13 @@ OUTCOME_SLOTS = 8
 
 class ObjectMatch(nn.Module):
     """Scores each object's picture feature against the request. The language model alone did not
-    learn this link in the 2,500-decision pilots; a bilinear score learns it from 700 pairs."""
+    learn this link in the 2,500-decision pilots; a bilinear score learns it from 700 pairs.
 
-    def __init__(self, hidden_size: int, width: int) -> None:
+    With ``compare`` (v5), each marked object is also read where it sits in the text (its size,
+    for one) and the marks look at each other and at the request before they are scored, so
+    "the smaller yellow handle" is decided between the handles, not for each one alone."""
+
+    def __init__(self, hidden_size: int, width: int, compare: bool = False) -> None:
         super().__init__()
         self.query = nn.Sequential(nn.LayerNorm(hidden_size), nn.Linear(hidden_size, width),
                                    nn.GELU(), nn.Linear(width, width))
@@ -57,16 +61,33 @@ class ObjectMatch(nn.Module):
         # Each look, and how it differs from the others here ("the largest object").
         self.key = nn.Linear(2 * hidden_size, width)
         self.none = nn.Sequential(nn.LayerNorm(hidden_size), nn.Linear(hidden_size, 1))
+        self.compare = None
+        if compare:
+            self.text = nn.Sequential(nn.LayerNorm(hidden_size), nn.Linear(hidden_size, width))
+            self.goal_token = nn.Linear(width, width)
+            self.compare = nn.TransformerEncoderLayer(width, 4, 2 * width, dropout=0.0,
+                                                      batch_first=True, norm_first=True)
+            # Starts as "no change", so the plain match is where training begins.
+            self.out = nn.Linear(width, width)
+            nn.init.zeros_(self.out.weight)
+            nn.init.zeros_(self.out.bias)
 
-    def forward(self, goal: torch.Tensor, looks: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    def forward(self, goal: torch.Tensor, looks: torch.Tensor,
+                texts: torch.Tensor | None = None) -> tuple[torch.Tensor, torch.Tensor]:
         """[looks] scores, and the score of "nothing fits"."""
         looks = self.look(looks.float())
         keys = self.key(torch.cat([looks, looks - looks.mean(0)], -1))
-        return scaled_dot(self.query(goal.float()), keys), self.none(goal.float()).squeeze(-1)
+        query = self.query(goal.float())
+        if self.compare is not None and texts is not None:
+            marks = keys + self.text(texts.float())
+            sequence = torch.cat([self.goal_token(query)[None], marks])[None]
+            keys = keys + self.out(self.compare(sequence)[0, 1:])
+        return scaled_dot(query, keys), self.none(goal.float()).squeeze(-1)
 
 
 class DecisionHead(nn.Module):
-    def __init__(self, hidden_size: int, width: int = 256, match: bool = False) -> None:
+    def __init__(self, hidden_size: int, width: int = 256, match: bool = False,
+                 compare: bool = False) -> None:
         super().__init__()
         self.norm = nn.LayerNorm(hidden_size)
         self.decide = nn.Linear(hidden_size, width)
@@ -76,7 +97,7 @@ class DecisionHead(nn.Module):
                                     nn.Linear(width, NUMBER_BINS))
         self.enum_query = nn.Linear(hidden_size, width)
         self.enum_key = nn.Linear(hidden_size, width)
-        self.match = ObjectMatch(hidden_size, width) if match else None
+        self.match = ObjectMatch(hidden_size, width, compare) if match else None
         # How many marked objects fit the request, and how well, for an "outcome" parameter:
         # "nothing fits" and "two fit" look alike to the enum query, which never sees the match
         # scores. Zero at first, so older checkpoints load and answer as before.
@@ -118,7 +139,8 @@ class DecisionHead(nn.Module):
                 if not slots:
                     continue
                 scores, none = self.match(hidden[layout.goal],
-                                         torch.stack([looks[p] for p in slots.values()]))
+                                         torch.stack([looks[p] for p in slots.values()]),
+                                         hidden[list(slots.values())])
                 at = torch.tensor(list(slots), device=logits.device)
                 enums[n] = (o, name, logits.index_add(0, at, scores.to(logits.dtype)))
                 fit = scores.logsumexp(0) - none
@@ -143,7 +165,8 @@ class DecisionHead(nn.Module):
         slots = next((s for s in layout.looks.values() if s), None)
         if slots and all(p in looks for p in slots.values()):
             scores, none = self.match(hidden[layout.goal],
-                                      torch.stack([looks[p] for p in slots.values()]))
+                                      torch.stack([looks[p] for p in slots.values()]),
+                                      hidden[list(slots.values())])
             margin = scores - none
             top = margin.topk(min(2, margin.numel())).values
             second = top[1] if top.numel() > 1 else margin.new_tensor(-10.0)
@@ -157,11 +180,12 @@ class DecisionHead(nn.Module):
 
 
 class MushinModel(nn.Module):
-    def __init__(self, backbone: Backbone, head_width: int = 256) -> None:
+    def __init__(self, backbone: Backbone, head_width: int = 256, compare: bool = False) -> None:
         super().__init__()
         self.backbone = backbone
         self.head = DecisionHead(backbone.hidden_size, head_width,
-                                 match=backbone.object_patches or backbone.pointing)
+                                 match=backbone.object_patches or backbone.pointing,
+                                 compare=compare)
 
     def forward(self, batch: dict[str, Any], layouts: list[Layout]) -> list[Prediction]:
         hidden = self.backbone(batch)

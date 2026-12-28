@@ -53,7 +53,7 @@ from mushin.schema import ABSTAIN, SCHEMA_ID, option_id, validate_record
 
 PREFIX = "mushin-train-e2e"
 PROTOCOL = "e2e-steps-v2"
-GENERATOR = "suite-steps-v3"  # v3: each mark's length_px
+GENERATOR = "suite-steps-v5"  # v3: each mark's length_px; v5: Mushin's own finder (metal handles)
 LABEL_VERSION = "fair-teacher-v2"
 HELD_OUT_BODY = "spot"
 #: Families of colours never trained on, and palettes that bring them in.
@@ -335,14 +335,24 @@ def _history(view_history: list[dict[str, Any]], first: int) -> list[dict[str, A
     return out
 
 
+def _found(picture: Any) -> list[Any]:
+    """The finder's bars: Mushin's own (metal handles too, marked on the grip) unless
+    ``MUSHIN_FINDER=suite`` asks for the suite's ordinary finder (data made before v5)."""
+    if os.environ.get("MUSHIN_FINDER", "mushin") == "suite":
+        from uzumaki_skills.mushin_eval.finder import find_bars
+
+        return find_bars(picture, grey=True)
+    from mushin.steps.finder import find_handles
+
+    return find_handles(picture)
+
+
 def marks(picture: Any, sizes: dict[str, int] | None = None) -> dict[str, tuple[float, float]]:
     """The handles the camera finder sees in the picture (an RGB uint8 array), as marks
     ``b1``.. in reading order (top to bottom, left to right), with their place in the picture.
     ``sizes``, when given, is filled with each mark's length in pixels (as the finder measures
     it), so "the smaller handle" can be told apart."""
-    from uzumaki_skills.mushin_eval.finder import find_bars
-
-    bars = sorted(find_bars(picture, grey=True), key=lambda b: -b.pixels)[: len(MARKS)]
+    bars = sorted(_found(picture), key=lambda b: -b.pixels)[: len(MARKS)]
     bars.sort(key=lambda b: (round(b.v, 2), b.u))
     if sizes is not None:
         sizes.update({name: round(b.length_px) for name, b in zip(MARKS, bars, strict=False)})
