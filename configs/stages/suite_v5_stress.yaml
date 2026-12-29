@@ -15,7 +15,7 @@ command: >-
   sleep 240 &&
   for c in "none:" "aim05:aim_m=0.005" "aim10:aim_m=0.01" "wrong10:wrong=0.1" "hidden30:hidden=0.3"
   "bump15:bump=0.15" "all:aim_m=0.01,wrong=0.1,hidden=0.3,bump=0.15"; do
-  name=${c%%:*}; MUSHIN_STRESS="${c#*:}" MUJOCO_GL=egl PYTHONPATH=third_party/uzumaki/src
+  name=${c%%:*}; MUSHIN_STRESS="${c#*:}" MUJOCO_GL=osmesa PYTHONPATH=third_party/uzumaki/src
   python -m mushin.steps.stress run --out runs/stress/$name --split stress --suite e2e-drawers-v2
   --scenes 600 --robots panda,spot,g1 --deciders rules --http-url http://127.0.0.1:8765
   --http-name mushin --knockouts none --jobs 6 || exit 1; done
