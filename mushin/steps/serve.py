@@ -122,6 +122,7 @@ class Chooser:
         scene = images.get("scene")
         sizes: dict[str, int] = {}
         found = marks(np.asarray(scene), sizes) if scene is not None else {}
+        self.last_marks = len(found)
         record = decision_record(view, found, sizes=sizes if self.with_sizes else None)
         backbone = self.model.backbone
         encoded = backbone.encode(segments(record, CARDS, images, None, self.with_results,
@@ -210,6 +211,8 @@ def handler_for(chooser: Chooser) -> type[BaseHTTPRequestHandler]:
                     answer = chooser.decide(body["view"], images)
                     answer["ms"] = round((time.perf_counter() - started) * 1000, 1)
                     line = f"decide {answer['ms']:.0f} ms model {answer['model_ms']:.0f} ms"
+                    line += (f" marks {getattr(chooser, 'last_marks', '?')}"
+                             f" -> {answer.get('step') or 'report ' + str(answer.get('report'))}")
                     print(f"{line} {memory()}", file=sys.stderr, flush=True)
                     self._reply(answer)
                 else:
