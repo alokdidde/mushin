@@ -1,17 +1,18 @@
 # Stress test (Alok, 29 Dec: "yes please set that up after v5"): take the simulator's help away
-# one piece at a time and see how much of the score survives, for v5 and for the rules, on 600
+# one piece at a time and see how much of the score survives, for the best Mushin so far (v4's model with Mushin's own
+# finder: 81.2% on the dev scenes) and for the rules, on 600
 # fresh scenes (seed prefix mushin-stress-e2e2, never used for training or tuning).
 # Conditions: none | aim 0.5 cm | aim 1 cm | wrong results 10% | reasons hidden 30% |
 # drawer nudged before 15% of steps | all of aim 1 cm, wrong 10%, hidden 30%, nudged 15%.
-name: suite-v5-stress
+name: suite-stress
 image: runpod/base:1.0.2-cuda1281-ubuntu2404
 extras: train,gpu,sim
 allow_spot: false
 resources: {min_gpu_gb: 24, min_vcpus: 8, est_hours_per_unit: 2.5}
 work_units: 1
 command: >-
-  mkdir -p runs/stress && hf download alokdidde/mushin-runs --include "suite-v5/suite_v5/checkpoint.pt" --local-dir runs_in &&
-  (python -m mushin.steps.serve runs_in/suite-v5/suite_v5/checkpoint.pt --device cuda > runs/serve_stress.log 2>&1 &) &&
+  mkdir -p runs/stress && MUJOCO_GL=osmesa python scripts/preflight_render.py && hf download alokdidde/mushin-runs --include "suite-v4/suite_v4/checkpoint.pt" --local-dir runs_in &&
+  (python -m mushin.steps.serve runs_in/suite-v4/suite_v4/checkpoint.pt --device cuda > runs/serve_stress.log 2>&1 &) &&
   sleep 240 &&
   for c in "none:" "aim05:aim_m=0.005" "aim10:aim_m=0.01" "wrong10:wrong=0.1" "hidden30:hidden=0.3"
   "bump15:bump=0.15" "all:aim_m=0.01,wrong=0.1,hidden=0.3,bump=0.15"; do
@@ -25,5 +26,5 @@ disk_gb: 30
 container_disk_gb: 60
 budget_usd: 15
 secrets: [HF_TOKEN]
-env: {MUSHIN_OUT_REPO: alokdidde/mushin-runs, MUSHIN_OUT_PREFIX: suite-v5-stress, MUSHIN_SYNC_OUT: 1,
+env: {MUSHIN_OUT_REPO: alokdidde/mushin-runs, MUSHIN_OUT_PREFIX: suite-stress, MUSHIN_SYNC_OUT: 1,
       UZUMAKI_COMMIT: ef1e3e0cfc55bb31eeffdfe81444f37662ed1c96}
