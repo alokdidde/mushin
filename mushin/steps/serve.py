@@ -16,6 +16,7 @@ import argparse
 import base64
 import io
 import json
+import os
 import sys
 import time
 import traceback
@@ -121,8 +122,18 @@ class Chooser:
 
         scene = images.get("scene")
         sizes: dict[str, int] = {}
-        found = marks(np.asarray(scene), sizes) if scene is not None else {}
+        array = np.asarray(scene) if scene is not None else None
+        tick = time.perf_counter()
+        found = marks(array, sizes) if array is not None else {}
         self.last_marks = len(found)
+        self.last_finder = (f"{array.shape[1]}x{array.shape[0]} mean {array.mean():.0f} "
+                            f"finder {(time.perf_counter() - tick) * 1000:.0f} ms"
+                            if array is not None else "no picture")
+        save = os.environ.get("MUSHIN_SAVE_VIEWS")
+        if save and array is not None and getattr(self, "saved", 0) < 40:
+            self.saved = getattr(self, "saved", 0) + 1
+            os.makedirs(save, exist_ok=True)
+            images["scene"].save(os.path.join(save, f"view-{self.saved:02d}.png"))
         record = decision_record(view, found, sizes=sizes if self.with_sizes else None)
         backbone = self.model.backbone
         encoded = backbone.encode(segments(record, CARDS, images, None, self.with_results,
@@ -212,6 +223,7 @@ def handler_for(chooser: Chooser) -> type[BaseHTTPRequestHandler]:
                     answer["ms"] = round((time.perf_counter() - started) * 1000, 1)
                     line = f"decide {answer['ms']:.0f} ms model {answer['model_ms']:.0f} ms"
                     line += (f" marks {getattr(chooser, 'last_marks', '?')}"
+                             f" [{getattr(chooser, 'last_finder', '')}]"
                              f" -> {answer.get('step') or 'report ' + str(answer.get('report'))}")
                     print(f"{line} {memory()}", file=sys.stderr, flush=True)
                     self._reply(answer)
