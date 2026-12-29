@@ -9,7 +9,7 @@ command: >-
   hf download alokdidde/mushin-runs --include "suite-v5/suite_v5/checkpoint.pt" --local-dir runs_in &&
   mkdir -p runs/debug &&
   MUJOCO_GL=egl PYTHONPATH=third_party/uzumaki/src python scripts/debug_serve_gpu.py
-  runs_in/suite-v5/suite_v5/checkpoint.pt cuda > runs/debug/out.txt 2>&1; cat runs/debug/out.txt | tail -150
+  runs_in/suite-v5/suite_v5/checkpoint.pt > runs/debug/out.txt 2>&1; cat runs/debug/out.txt | tail -150
 out_dir: runs
 max_hours: 1
 disk_gb: 30

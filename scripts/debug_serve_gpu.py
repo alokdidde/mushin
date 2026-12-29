@@ -1,19 +1,17 @@
-"""Why v5 decided slowly (about 4.5 s) and badly on the GPU, when the same checkpoint decides
-well on the CPU: play a few dev scenes with the chooser in this process, timing each decision,
-then profile one slow decision. Prints everything; run on a GPU pod.
+"""Why v5 decides differently on the GPU than on the CPU (after grab, pull, let-go it lets go
+again on the GPU and reports done on the CPU). Plays one dev scene with the CPU chooser, then
+asks each variant the same questions: GPU as served (bf16, padded to 256 tokens), GPU in fp32,
+GPU without padding, GPU in bf16 without the mark comparison. Prints each answer.
 
-    MUJOCO_GL=egl python scripts/debug_serve_gpu.py CHECKPOINT [cuda]
+    MUJOCO_GL=egl python scripts/debug_serve_gpu.py CHECKPOINT
 """
 
 from __future__ import annotations
 
+import contextlib
 import sys
-import time
 
-import torch
-
-from mushin.steps import suite_data
-from mushin.steps.serve import Chooser
+from mushin.steps import serve, suite_data
 
 suite_data._uzumaki()
 
@@ -22,13 +20,17 @@ from uzumaki_skills.mushin_eval.__main__ import _rigs  # noqa: E402
 from uzumaki_skills.mushin_eval.loop import Decision, expected_answer, run_episode  # noqa: E402
 from uzumaki_skills.mushin_eval.suite import build_suite  # noqa: E402
 
-SCENES = ["panda-open-one-drawer-0", "panda-close-one-drawer-0", "panda-open-lighting-0",
-          "panda-open-several-0"]
+SCENES = ["panda-open-one-drawer-0", "panda-open-several-0"]
+
+
+def short(answer: dict) -> str:
+    return str({k: v for k, v in answer.items() if k not in ("model_ms",)})
 
 
 def main() -> None:
-    checkpoint, device = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else "cuda")
-    chooser = Chooser(checkpoint, device)
+    checkpoint = sys.argv[1]
+    cpu = serve.Chooser(checkpoint, "cpu")
+    gpu = serve.Chooser(checkpoint, "cuda")
     seen: list[tuple[dict, dict]] = []
 
     class Local:
@@ -40,36 +42,36 @@ def main() -> None:
         def decide(self, view: dict, images: dict, truth: dict | None) -> Decision:
             images = {"scene": Image.fromarray(images["scene"])}
             seen.append((view, images))
-            started = time.perf_counter()
-            answer = chooser._timed(view, images)
-            print(f"  {1000 * (time.perf_counter() - started):.0f} ms {answer}", flush=True)
+            answer = cpu._timed(view, images)
             if "report" in answer:
                 return Decision(report=answer["report"])
             return Decision(step=answer["step"], args=answer["args"])
 
-    robots = ["panda"]
-    rigs = _rigs(robots)
-    scenes = {s.scene_id: s for s in build_suite("dev", 2100, robots, None, rigs,
+    rigs = _rigs(["panda"])
+    scenes = {s.scene_id: s for s in build_suite("dev", 2100, ["panda"], None, rigs,
                                                  "e2e-drawers-v2")}
     for name in SCENES:
         scene = scenes[name]
         result = run_episode(scene, rigs["panda"], Local(), expected_answer(scene, rigs["panda"]))
-        print(name, scene.family, result["request"], "->", result["outcome"], flush=True)
+        print(name, result["request"], "-> (CPU)", result["outcome"], flush=True)
 
-    print("\nthe same decisions again, now warm:", flush=True)
-    for view, images in seen[:6]:
-        started = time.perf_counter()
-        answer = chooser._timed(view, images)
-        print(f"  {1000 * (time.perf_counter() - started):.0f} ms {answer}", flush=True)
-
-    print("\nprofile of one decision:", flush=True)
-    view, images = seen[min(3, len(seen) - 1)]
-    activities = [torch.profiler.ProfilerActivity.CPU]
-    if device == "cuda":
-        activities.append(torch.profiler.ProfilerActivity.CUDA)
-    with torch.profiler.profile(activities=activities) as prof:
-        chooser._timed(view, images)
-    print(prof.key_averages().table(sort_by="cpu_time_total", row_limit=25), flush=True)
+    plain_autocast = __import__("mushin.train.sft", fromlist=["autocast"]).autocast
+    plain_padded = serve.padded
+    for k, (view, images) in enumerate(seen):
+        print(f"\ndecision {k + 1}, history {len(view.get('history', []))}", flush=True)
+        print("  cpu fp32         ", short(cpu._timed(view, images)), flush=True)
+        print("  gpu as served    ", short(gpu._timed(view, images)), flush=True)
+        import mushin.train.sft as sft
+        sft.autocast = lambda device: contextlib.nullcontext()
+        print("  gpu fp32         ", short(gpu._timed(view, images)), flush=True)
+        sft.autocast = plain_autocast
+        serve.padded = lambda batch, pad_id: plain_padded(batch, pad_id, 1)
+        print("  gpu no padding   ", short(gpu._timed(view, images)), flush=True)
+        serve.padded = plain_padded
+        compare = gpu.model.head.match.compare
+        gpu.model.head.match.compare = None
+        print("  gpu no compare   ", short(gpu._timed(view, images)), flush=True)
+        gpu.model.head.match.compare = compare
 
 
 if __name__ == "__main__":
