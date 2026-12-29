@@ -6,10 +6,10 @@ allow_spot: false
 resources: {min_gpu_gb: 44, min_vcpus: 8, est_hours_per_unit: 0.6}
 work_units: 1
 command: >-
-  hf download alokdidde/mushin-runs --include "suite-v5/suite_v5/checkpoint.pt" --local-dir runs_in &&
   mkdir -p runs/debug &&
-  MUJOCO_GL=egl PYTHONPATH=third_party/uzumaki/src python scripts/debug_serve_gpu.py
-  runs_in/suite-v5/suite_v5/checkpoint.pt > runs/debug/out.txt 2>&1; cat runs/debug/out.txt | tail -150
+  (MUJOCO_GL=egl PYTHONPATH=third_party/uzumaki/src python scripts/debug_finder_render.py > runs/debug/egl.jsonl 2> runs/debug/egl.err;
+  MUJOCO_GL=osmesa PYTHONPATH=third_party/uzumaki/src python scripts/debug_finder_render.py > runs/debug/osmesa.jsonl 2> runs/debug/osmesa.err;
+  nvidia-smi > runs/debug/smi.txt; tail -3 runs/debug/*.err; wc -l runs/debug/*.jsonl)
 out_dir: runs
 max_hours: 1
 disk_gb: 30
