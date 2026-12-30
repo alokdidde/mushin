@@ -37,7 +37,7 @@ out_dir: runs
 max_hours: 8
 disk_gb: 40
 container_disk_gb: 80
-budget_usd: 32
+budget_usd: 40
 secrets: [HF_TOKEN]
 env: {MUSHIN_DATA_REPO: alokdidde/mushin-suite-finder-v6, MUSHIN_DATA_DIR: data/suite_finder6,
       MUSHIN_OUT_REPO: alokdidde/mushin-runs, MUSHIN_OUT_PREFIX: suite-v6, MUSHIN_SYNC_OUT: 1,
