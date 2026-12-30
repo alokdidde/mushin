@@ -7,7 +7,7 @@ name: suite-v6
 image: runpod/base:1.0.2-cuda1281-ubuntu2404
 extras: train,gpu,sim
 allow_spot: false
-resources: {min_gpu_gb: 44, min_vcpus: 8, est_hours_per_unit: 5.5}   # v4: 20k updates ~1.8 h
+resources: {min_gpu_gb: 44, min_vcpus: 8, est_hours_per_unit: 12}   # in reference-GPU hours: ~5.5 h on an H100 (scoring is CPU-bound)
 work_units: 1
 command: >-
   python -m mushin.data.finalize data/suite_finder6 --config configs/data_m0.yaml &&
@@ -37,7 +37,7 @@ out_dir: runs
 max_hours: 8
 disk_gb: 40
 container_disk_gb: 80
-budget_usd: 26
+budget_usd: 32
 secrets: [HF_TOKEN]
 env: {MUSHIN_DATA_REPO: alokdidde/mushin-suite-finder-v6, MUSHIN_DATA_DIR: data/suite_finder6,
       MUSHIN_OUT_REPO: alokdidde/mushin-runs, MUSHIN_OUT_PREFIX: suite-v6, MUSHIN_SYNC_OUT: 1,
