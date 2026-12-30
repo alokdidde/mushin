@@ -14,7 +14,8 @@ command: >-
   hf download alokdidde/mushin-real-pilot --repo-type dataset --local-dir data/real &&
   python -m mushin.real.droid unpack --out data/real &&
   MUJOCO_GL=osmesa python scripts/preflight_render.py &&
-  hf download alokdidde/mushin-runs --include "sft-warmup/*" "suite-v4/suite_v4/checkpoint.pt" --local-dir runs_in &&
+  hf download alokdidde/mushin-runs --include "sft-warmup/*" --local-dir runs_in &&
+  hf download alokdidde/mushin-runs --include "suite-v4/suite_v4/checkpoint.pt" --local-dir runs_in &&
   mkdir -p runs/qwen35_08b_warmup &&
   cp runs_in/sft-warmup/qwen35_08b_warmup/checkpoint.pt runs/qwen35_08b_warmup/ &&
   python -m mushin.train.sft --config configs/suite_v6.yaml &&
