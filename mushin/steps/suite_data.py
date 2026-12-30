@@ -53,7 +53,7 @@ from mushin.schema import ABSTAIN, SCHEMA_ID, option_id, validate_record
 
 PREFIX = "mushin-train-e2e"
 PROTOCOL = "e2e-steps-v2"
-GENERATOR = "suite-steps-v5"  # v3: each mark's length_px; v5: Mushin's own finder (metal handles)
+GENERATOR = "suite-steps-v6"  # v3 mark length_px; v5 own finder; v6 aiming errors
 LABEL_VERSION = "fair-teacher-v2"
 HELD_OUT_BODY = "spot"
 #: Families of colours never trained on, and palettes that bring them in.
@@ -444,6 +444,27 @@ def make_record(scene: Any, moment: dict[str, Any], at: int, frame: str | None
 UZUMAKI_COMMIT = "ef1e3e0cfc55bb31eeffdfe81444f37662ed1c96"
 
 
+def _aim_error(seed: str) -> float:
+    """The aiming error for one training episode (v6): ``MUSHIN_AIM_SHARE`` of episodes get an
+    error drawn between ``MUSHIN_AIM_M`` ("0.003-0.012" metres, standard deviation per axis);
+    the rest none. Seeded by the scene, so a rerun makes the same data."""
+    share = float(os.environ.get("MUSHIN_AIM_SHARE", "0") or 0)
+    if not share:
+        return 0.0
+    rng = random.Random(f"{seed}:aim")
+    if rng.random() >= share:
+        return 0.0
+    low, high = (float(x) for x in os.environ.get("MUSHIN_AIM_M", "0.003-0.012").split("-"))
+    return round(rng.uniform(low, high), 4)
+
+
+def _set_aim(aim_m: float) -> None:
+    if aim_m or "mushin.steps.stress" in sys.modules:
+        from mushin.steps import stress
+
+        stress.CURRENT["aim_m"] = aim_m
+
+
 def _job(job: tuple[int, float]) -> dict[str, Any]:
     index, epsilon = job
     _uzumaki()
@@ -453,10 +474,19 @@ def _job(job: tuple[int, float]) -> dict[str, Any]:
     if scene is None:
         return {"index": index, "dropped": "no scene"}
     rig = _rig(scene.robot)
+    aim_m = _aim_error(scene.seed)
     try:
         expected = expected_answer(scene, rig)
         recorder = Recorder(epsilon, random.Random(f"{scene.seed}:explore"))
-        result = run_episode(scene, rig, recorder, expected)
+        if aim_m:
+            from mushin.steps import stress
+
+            stress.patch_training()
+        _set_aim(aim_m)
+        try:
+            result = run_episode(scene, rig, recorder, expected)
+        finally:
+            _set_aim(0.0)
     except Exception as error:  # noqa: BLE001 - one broken scene must not stop the run
         return {"index": index, "dropped": f"{type(error).__name__}: {error}"[:200]}
     if result["end"] == "out_of_decisions":
@@ -473,6 +503,7 @@ def _job(job: tuple[int, float]) -> dict[str, Any]:
         records.append(record)
     return {"index": index, "records": records, "images": images,
             "summary": {"episode_id": episode_id, "family": scene.family, "robot": scene.robot,
+                        "aim_m": aim_m,
                         "goal": scene.goal, "expected": expected, "outcome": result["outcome"],
                         "finished": result["finished"], "decisions": len(records)}}
 

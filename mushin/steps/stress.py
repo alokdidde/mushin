@@ -79,18 +79,34 @@ def _bump(world: Any, rng: random.Random, most_m: float) -> None:
     world._hold(0.2)
 
 
-def patch(values: dict[str, float]) -> None:
-    """Wrap the suite's step runner with the chosen errors (in this process and its forks)."""
+#: The errors in force for training data (``patch_training``): set per episode.
+CURRENT = dict(DEFAULTS)
+
+
+def patch_training() -> None:
+    """For making training data: wrap the step runner once; each episode then sets ``CURRENT``
+    (e.g. an aiming error for some episodes, none for others)."""
+    from uzumaki_skills.mushin_eval import loop
+
+    if not getattr(loop._run_step, "_mushin_stress", False):
+        patch(CURRENT, always=True)
+
+
+def patch(values: dict[str, float], always: bool = False) -> None:
+    """Wrap the suite's step runner with the chosen errors (in this process and its forks).
+    ``values`` is read at every step, so a caller may change it between episodes."""
     from uzumaki_skills.mushin_eval import loop, suite
 
     for prefixes in suite.SUITE_SPLITS.values():
         prefixes.setdefault("stress", STRESS_PREFIX)
-    if not any(values[k] for k in ("aim_m", "wrong", "hidden", "bump")):
+    if not always and not any(values[k] for k in ("aim_m", "wrong", "hidden", "bump")):
         return
     plain = loop._run_step
 
     def run_step(world: Any, decision: Any) -> dict[str, Any]:
         rng = _rng(world)
+        if not any(values[k] for k in ("aim_m", "wrong", "hidden", "bump")):
+            return plain(world, decision)
         if values["bump"] and rng.random() < values["bump"]:
             _bump(world, rng, values["bump_m"])
         if values["aim_m"]:
@@ -115,6 +131,7 @@ def patch(values: dict[str, float]) -> None:
             entry["reason"] = "failed"
         return entry
 
+    run_step._mushin_stress = True  # type: ignore[attr-defined]
     loop._run_step = run_step
 
 

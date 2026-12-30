@@ -1,0 +1,34 @@
+# v6 (Alok, 30 Dec): v4's recipe (no mark comparison, no hidden results) on data v6 (Mushin's own
+# finder, v4's family mix, aiming errors in 40% of episodes), with real robot footage (DROID
+# questions, mushin-real-pilot train split) mixed in at 1 sample in 5. 25,000 updates keep v4's
+# 20,000 drawer updates.
+# Step chooser for the Uzumaki end-to-end suite, with a camera finder (Alok's choice, 28 Dec):
+# the suite's finder marks the handles it sees (b1..b6), Mushin gets each mark's place and what
+# the camera shows there (object_patches, ObjectMatch head), picks the mark the goal means and the
+# step. Trained on mushin.steps.suite_data v2 records; served by mushin.steps.serve.
+stage: lora
+init: runs/qwen35_08b_warmup/checkpoint.pt
+backbone: {kind: vlm, name: Qwen/Qwen3.5-0.8B, dtype: bfloat16, attn_implementation: sdpa,
+           object_patches: true, image_side: null,
+           short_text: true}
+head_width: 256
+lora: {rank: 16, alpha: 32, dropout: 0.05}
+data: {dir: data/suite_finder6, train_splits: null, limit: 150000, eval_splits: train,
+       eval_limit: 300, frames: true, with_results: true,
+       mark_sizes: true,
+       extra: [{dir: data/real, splits: [train], share: 0.2}]}
+train:
+  device: auto
+  max_steps: 25000             # 20,000 drawer updates (as v4) + 5,000 real-footage ones
+  batch_size: 8
+  grad_accum: 1
+  lr: 2.0e-4
+  head_lr: 2.0e-4
+  weight_decay: 0.01
+  warmup_steps: 100
+  log_every: 50
+  checkpoint_minutes: 15
+  workers: 8
+  seed: 0
+loss: {choice: 1.0, brier: 0.1, success: 0.5, params: 2.0}
+out: runs/suite_v6
