@@ -11,7 +11,7 @@ from mushin.schema import validate_record
 
 
 def _real_dataset(tmp_path, n=24):
-    from PIL import Image
+    Image = pytest.importorskip("PIL.Image")
 
     from mushin.real.droid import write_splits
 
