@@ -307,7 +307,7 @@ def _unit(v: tuple[float, float, float]) -> tuple[float, float, float]:
 
 
 MOUNTS = {
-    "panda": ("link0", (-0.05, 0.32, 0.85), _unit((0.5, -0.32, -0.85)), 50.0),
+    "panda": ("link0", (0.12, 0.26, 0.62), _unit((0.33, -0.26, -0.62)), 46.0),
     "g1": ("torso_link", (0.06, 0.0, 0.43), _unit((0.67, 0.0, -0.74)), 58.0),
     "spot": ("arm_link_wr1", (0.2, 0.0, 0.0), (1.0, 0.0, 0.0), 60.0),
 }

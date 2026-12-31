@@ -13,6 +13,7 @@ the picture alone, like the suite's finder; thresholds were set on training scen
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 import numpy as np
@@ -29,6 +30,10 @@ MIN_BAR_THICKNESS_PX = 2  # one-pixel lines are table and cabinet edges
 MAX_BAR_THICKNESS_PX = 12
 MIN_ELONGATION = 2.2
 MIN_PIXELS = 12
+#: With cameras mounted on the robot (``MUSHIN_MOUNTED``), the robot's own grey links are in
+#: the picture: a neutral blob bigger than any handle is the robot, not a handle.
+MAX_BLOB_PIXELS = 450
+MAX_BLOB_ROWS = 28
 #: A metal bar this close (fraction of the width) to a coloured one is that handle's posts.
 SAME_HANDLE = 0.04
 
@@ -40,9 +45,12 @@ def _metal_bars(image: Any) -> list[Any]:
     top, low = rgb.max(axis=2), rgb.min(axis=2)
     mask = (top - low <= np.maximum(CHROMA_LEVELS, CHROMA_SHARE * top)) & (top >= MIN_VALUE)
     height, width = mask.shape
+    mounted = bool(os.environ.get("MUSHIN_MOUNTED"))
     bars = []
     for rows, cols in _blobs(mask):
         if rows.size < MIN_PIXELS:
+            continue
+        if mounted and (rows.size > MAX_BLOB_PIXELS or rows.max() - rows.min() > MAX_BLOB_ROWS):
             continue
         edge = rows.min() <= 1 or cols.min() <= 1 or rows.max() >= height - 2
         if edge or cols.max() >= width - 2:

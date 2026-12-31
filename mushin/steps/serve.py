@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from mushin.schema import ABSTAIN
-from mushin.steps.suite_data import CARDS, _uzumaki, card, decision_record, marks
+from mushin.steps.suite_data import CARDS, MARKS, _uzumaki, card, decision_record, marks
 
 POINTED = ("reach", "grab", "push")
 
@@ -172,7 +172,12 @@ class Chooser:
         sizes: dict[str, int] = {}
         array = np.asarray(scene) if scene is not None else None
         tick = time.perf_counter()
-        found = marks(array, sizes) if array is not None else {}
+        if view.get("marks") is not None:  # a detector's marks came with the view
+            bars = sorted(view["marks"], key=lambda b: (round(b["v"], 2), b["u"]))[:len(MARKS)]
+            found = {m: (b["u"], b["v"]) for m, b in zip(MARKS, bars)}
+            sizes.update({m: b["length_px"] for m, b in zip(MARKS, bars)})
+        else:
+            found = marks(array, sizes) if array is not None else {}
         self.last_marks = len(found)
         self.last_finder = (f"{array.shape[1]}x{array.shape[0]} mean {array.mean():.0f} "
                             f"finder {(time.perf_counter() - tick) * 1000:.0f} ms"
