@@ -174,8 +174,8 @@ class Chooser:
         tick = time.perf_counter()
         if view.get("marks") is not None:  # a detector's marks came with the view
             bars = sorted(view["marks"], key=lambda b: (round(b["v"], 2), b["u"]))[:len(MARKS)]
-            found = {m: (b["u"], b["v"]) for m, b in zip(MARKS, bars)}
-            sizes.update({m: b["length_px"] for m, b in zip(MARKS, bars)})
+            found = {m: (b["u"], b["v"]) for m, b in zip(MARKS, bars, strict=False)}
+            sizes.update({m: b["length_px"] for m, b in zip(MARKS, bars, strict=False)})
         else:
             found = marks(array, sizes) if array is not None else {}
         self.last_marks = len(found)

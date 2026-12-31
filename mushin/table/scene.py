@@ -25,7 +25,7 @@ import colorsys
 import dataclasses
 import math
 import random
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from functools import cache
 from typing import Any
 
@@ -332,7 +332,7 @@ def sample(seed: str, robot: str, goal: str, family: str, split: str = "train",
     pool_colours = [c for c in colours if c != target_item.colour]
     if goal == "press":
         buttons = 1 + rng.choice((1, 2))
-        for k in range(buttons - (len(group) - 1)):
+        for _k in range(buttons - (len(group) - 1)):
             c = rng.choice(pool_colours)
             group.append(Item("button", c, shade(c, rng), "button", 0.05, 0.03, (0, 0)))
         others = [_object(rng, colours, shapes, colour=rng.choice(pool_colours))

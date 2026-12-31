@@ -21,7 +21,7 @@ from typing import Any
 
 import numpy as np
 
-from mushin.table.scene import MAT_RADIUS_M, Item, TableScene
+from mushin.table.scene import MAT_RADIUS_M, TableScene
 
 MARKS = tuple(f"b{k}" for k in range(1, 7))
 ASPECT = 320 / 240
@@ -244,9 +244,9 @@ def finder(world: Any, camera: Any, rng: random.Random, perfect: bool = False
             u, v = u + rng.gauss(0, JITTER), v + rng.gauss(0, JITTER)
         seen.append((round(v, 2), u, v, round(size), k))
     seen.sort()
-    marks = {m: (round(u, 4), round(v, 4)) for m, (_, u, v, _, _) in zip(MARKS, seen)}
-    sizes = {m: s for m, (_, _, _, s, _) in zip(MARKS, seen)}
-    which = {m: k for m, (_, _, _, _, k) in zip(MARKS, seen)}
+    marks = {m: (round(u, 4), round(v, 4)) for m, (_, u, v, _, _) in zip(MARKS, seen, strict=False)}
+    sizes = {m: s for m, (_, _, _, s, _) in zip(MARKS, seen, strict=False)}
+    which = {m: k for m, (_, _, _, _, k) in zip(MARKS, seen, strict=False)}
     return marks, sizes, which
 
 
@@ -288,7 +288,7 @@ def merge(per_camera: dict[str, list[tuple]], order: list[str]
                 groups.append([f])
     groups.sort(key=lambda g: (order.index(g[0][0]), round(g[0][2], 2), g[0][1]))
     out, which = {}, {}
-    for m, g in zip(MARKS, groups):
+    for m, g in zip(MARKS, groups, strict=False):
         out[m] = {"views": {h[0]: (h[1], h[2]) for h in g},
                   "size_px": max(h[3] for h in g),
                   "xyz": tuple(round(float(c), 3) for c in np.mean([h[5] for h in g], axis=0))}
@@ -317,9 +317,12 @@ MOUNTS = {
 #: second view is a chest camera (an add-on: its arm moves aside to look, so a wrist camera
 #: would see the floor); Spot's is its front body camera (stereo there; drawn in colour).
 CAMERAS = {
-    "panda": {"mast": MOUNTS["panda"], "wrist": ("@site", (-0.1, 0.05, 0.0), _unit((1.0, -0.3, 0.0)), 60.0)},
-    "g1": {"head": MOUNTS["g1"], "chest": ("torso_link", (0.1, 0.0, 0.2), _unit((1.0, 0.0, -1.05)), 62.0)},
-    "spot": {"gripper": MOUNTS["spot"], "front": ("body", (0.45, 0.0, 0.14), _unit((1.0, 0.0, -1.0)), 62.0)},
+    "panda": {"mast": MOUNTS["panda"],
+              "wrist": ("@site", (-0.1, 0.05, 0.0), _unit((1.0, -0.3, 0.0)), 60.0)},
+    "g1": {"head": MOUNTS["g1"],
+           "chest": ("torso_link", (0.1, 0.0, 0.2), _unit((1.0, 0.0, -1.05)), 62.0)},
+    "spot": {"gripper": MOUNTS["spot"],
+             "front": ("body", (0.45, 0.0, 0.14), _unit((1.0, 0.0, -1.0)), 62.0)},
 }
 #: Robots that lift the arm to look before each picture, and the hand's height then.
 LOOK_HEIGHT = {"spot": (0.5, 0.45, 0.4, 0.36)}
@@ -545,7 +548,9 @@ def felt(world: Any, rng: random.Random) -> dict[str, float]:
 
 def run_step(world: Any, step: str, args: dict[str, Any],
              rng: random.Random | None = None) -> dict[str, Any]:
-    """Run one step (``felt`` readings are added by ``run_step_felt``). ``args`` holds points (``point_u``, ``point_v``; for slide also ``to_u``,
+    """Run one step (``felt`` readings are added by ``run_step_felt``).
+
+    ``args`` holds points (``point_u``, ``point_v``; for slide also ``to_u``,
     ``to_v``) already turned from marks by the caller. Returns the history entry."""
     entry: dict[str, Any] = {"step": step, "args": {k: v for k, v in args.items()
                                                      if not k.startswith(("point", "to_"))},

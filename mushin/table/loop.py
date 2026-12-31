@@ -42,7 +42,8 @@ def build_view(scene: TableScene, world: Any, marks: dict, widths: dict,
         "robot": {"body": scene.robot, "holding": bool(world.held),
                   "grip_max_m": GRIP_MAX_M[scene.robot], "hand_at": None},
         "cameras": cameras or [],
-        "marks": {m: {"seen_by": {c: [round(u, 4), round(v, 4)] for c, (u, v) in d["views"].items()},
+        "marks": {m: {"seen_by": {c: [round(u, 4), round(v, 4)]
+                                  for c, (u, v) in d["views"].items()},
                       "size_px": d["size_px"], "width_m": widths[m]}
                   for m, d in marks.items()},
         "steps": list(STEPS),
