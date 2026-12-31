@@ -108,9 +108,57 @@ class Chooser:
 
     def _timed(self, view: dict[str, Any], images: dict[str, Any]) -> dict[str, Any]:
         started = time.perf_counter()
-        answer = self._decide(view, images)
+        answer = self._decide_table(view, images) if "cameras" in view \
+            else self._decide(view, images)
         answer["model_ms"] = round((time.perf_counter() - started) * 1000, 1)
         return answer
+
+    def _decide_table(self, view: dict[str, Any], images: dict[str, Any]) -> dict[str, Any]:
+        """A tabletop view (``mushin.table.loop.build_view``): marks come merged from every
+        camera in the view, one picture per camera."""
+        import torch
+
+        from mushin.model.sequence import layout_from_tags, segments
+        from mushin.table import data as table
+        from mushin.train.sft import autocast
+
+        record = table.decision_record(view)
+        marks = set(view["marks"])
+        self.last_marks = len(marks)
+        self.last_finder = f"{len(images)} cameras"
+        backbone = self.model.backbone
+        encoded = backbone.encode(segments(record, table.CARDS, images, None, self.with_results,
+                                           backbone.object_patches, backbone.pointing,
+                                           getattr(backbone, "short_text", False)))
+        layout = layout_from_tags(encoded.tags)
+        with torch.inference_mode(), autocast(self.device):
+            prediction = self.model(padded(backbone.collate([encoded]), backbone.pad_token_id),
+                                    [layout])[0]
+        probs = torch.softmax(prediction.choice.float(), -1)
+        ids = list(layout.option_ids)
+        for k, oid in enumerate(ids):
+            name = oid.split("@")[0]
+            if oid == ABSTAIN or (not marks and name in ("pick", "place", "slide", "press")):
+                probs[k] = -1.0
+        best = int(probs.argmax())
+        name = ids[best].split("@")[0]
+        schema = table.card(name)["input_schema"]["properties"]
+        args: dict[str, Any] = {}
+        for at, field, logits in prediction.enums:
+            if at == best and field in schema and "enum" in schema[field]:
+                values = schema[field]["enum"]
+                scores = logits.float().cpu().clone()
+                if field in ("object", "to"):  # only marks the finder gave
+                    for k, value in enumerate(values):
+                        if value not in marks:
+                            scores[k] = -float("inf")
+                args[field] = values[int(scores.argmax())]
+        p_success = round(float(torch.sigmoid(prediction.success.float())[best]), 4)
+        if name == "report":
+            return {"report": args.get("outcome", "stuck"), "p_success": p_success}
+        if name == "wait":
+            args["seconds"] = 2.0
+        return {"step": name, "args": args, "p_success": p_success}
 
     def _decide(self, view: dict[str, Any], images: dict[str, Any]) -> dict[str, Any]:
         import numpy as np
@@ -218,7 +266,11 @@ def handler_for(chooser: Chooser) -> type[BaseHTTPRequestHandler]:
                     self._reply({"ok": True})
                 elif self.path.rstrip("/") == "/decide":
                     started = time.perf_counter()
-                    images = {"scene": picture((body.get("images") or {}).get("scene"))}
+                    sent = body.get("images") or {}
+                    if "cameras" in body["view"]:  # tabletop: every camera's picture, by name
+                        images = {name: picture(url) for name, url in sent.items()}
+                    else:
+                        images = {"scene": picture(sent.get("scene"))}
                     answer = chooser.decide(body["view"], images)
                     answer["ms"] = round((time.perf_counter() - started) * 1000, 1)
                     line = f"decide {answer['ms']:.0f} ms model {answer['model_ms']:.0f} ms"

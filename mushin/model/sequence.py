@@ -132,9 +132,10 @@ def _patch(record: Mapping[str, Any], images: Mapping[str, Any] | None, name: st
     seen = record["observation"].get("objects")
     entry = seen.get(name) if isinstance(seen, Mapping) else None
     spot = entry.get("image") if isinstance(entry, Mapping) else None
-    if not spot or not images or images.get("scene") is None:
+    view = (entry.get("camera") if isinstance(entry, Mapping) else None) or "scene"
+    if not spot or not images or images.get(view) is None:
         return None
-    return Segment("patch", ("scene", float(spot[0]), float(spot[1])))
+    return Segment("patch", (view, float(spot[0]), float(spot[1])))
 
 
 def _observation(record: Mapping[str, Any], images: Mapping[str, Any] | None) -> list[Segment]:
@@ -180,7 +181,8 @@ def segments(
     pointing: bool = False,
     short: bool = False,
 ) -> list[Segment]:
-    """The record as segments; ``images`` maps ``scene``/``wrist`` to loaded frames.
+    """The record as segments; ``images`` maps camera names (``scene``, ``wrist``, ``head``,
+    ...) to loaded frames; an object's patch comes from the camera its entry names.
 
     Tool results of earlier steps are left out by default: uzumaki's decision requests do not
     carry them yet, so a deployed planner could not see them.
@@ -204,7 +206,11 @@ def segments(
     else:  # one piece, so the tokens are those v0.1 was trained on
         out = [Segment(
             "text", f"{intro}\nObservation: {_compact(record['observation'])}{past}")]
-    for view in ("scene", "wrist"):
+    # Any number of named cameras: scene and wrist first (the order v0.1 was trained on), then
+    # the rest in the order given (a robot's main camera first).
+    named = [v for v in ("scene", "wrist") if images and v in images]
+    named += [v for v in (images or {}) if v not in named]
+    for view in named:
         if images and images.get(view) is not None:
             out.append(Segment("text", f"{view.capitalize()} camera: "))
             out.append(Segment(

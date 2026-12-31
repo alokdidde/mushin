@@ -43,15 +43,19 @@
                              "blocked": {"type": ["boolean", "null"]},
                              "force": {"enum": ["low", "normal", "high", "unknown", null]},
                              "moved_m": {"type": ["number", "null"]},
-                             "clear": {"type": ["boolean", "null"]}}
+                             "clear": {"type": ["boolean", "null"]},
+                             "felt": {"type": ["object", "null"], "additionalProperties": false,
+                                      "properties": {"fingers": {"type": "number"},
+                                                     "load_kg": {"type": "number"}}}}
             }
           }
         }
       }
     },
     "frames": {
-      "type": "object", "additionalProperties": false, "required": ["scene", "wrist"],
-      "properties": {"scene": {"type": ["string", "null"]}, "wrist": {"type": ["string", "null"]}}
+      "type": "object", "additionalProperties": {"type": ["string", "null"]},
+      "properties": {"scene": {"type": ["string", "null"]}, "wrist": {"type": ["string", "null"]}},
+      "$comment": "One picture per camera, by name: scene and wrist, or a robot's mounted cameras (head, chest, mast, ...)."
     },
     "options": {
       "type": "array", "minItems": 1,
