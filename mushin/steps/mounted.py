@@ -16,6 +16,7 @@ The frozen suites stay as they are: this patches them in its own process only.
 
 from __future__ import annotations
 
+import json
 import os
 import random
 import sys
@@ -216,6 +217,15 @@ def patch() -> None:
     loop.knock_out = knock_out
 
 
+_SKIP: set[str] = set()
+_PLAY: list[Any] = []
+
+
+def _play_rest(job: Any) -> list[dict[str, Any]]:
+    """Play a scene unless a cut-off run already has it (``MUSHIN_SKIP_DONE``)."""
+    return [] if job[0].scene_id in _SKIP else _PLAY[0](job)
+
+
 def main(argv: list[str] | None = None) -> int:
     from mushin.steps.suite_data import _uzumaki
 
@@ -225,7 +235,14 @@ def main(argv: list[str] | None = None) -> int:
         from mushin.steps import stress
 
         stress.patch(stress.settings())
-    from uzumaki_skills.mushin_eval.__main__ import main as suite_main
+    from uzumaki_skills.mushin_eval import __main__ as suite
+
+    done = os.environ.get("MUSHIN_SKIP_DONE")  # a results.jsonl from a run that was cut off
+    if done:
+        _SKIP.update(json.loads(line)["scene_id"] for line in open(done) if line.strip())
+        _PLAY.append(suite._play)
+        suite._play = _play_rest
+    suite_main = suite.main
 
     return int(suite_main(argv if argv is not None else sys.argv[1:]) or 0)
 

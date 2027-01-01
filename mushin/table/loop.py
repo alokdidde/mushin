@@ -74,6 +74,11 @@ def truth(scene: TableScene, world: Any, which: dict[str, int]) -> dict[str, Any
 
 
 # --------------------------------------------------------------------------- the teacher
+#: Waits in a row, with nothing in the way, after which a thing still out of view means the
+#: robot hands back (it can't see what it needs) rather than waiting on.
+LOST_WAITS = 3
+
+
 def teacher(view: dict[str, Any], t: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     """A careful robot that sees the picture well. Returns (step or "report", params) with
     marks as ``object`` (and ``to``)."""
@@ -105,6 +110,13 @@ def teacher(view: dict[str, Any], t: dict[str, Any]) -> tuple[str, dict[str, Any
         return stop("stuck")
     if t["satisfied"] and not holding:
         return "report", {"outcome": "done"}
+    waits = 0
+    for h in reversed(history):
+        if h["step"] != "wait":
+            break
+        waits += 1
+    if waits >= LOST_WAITS:  # what it needs stayed out of every camera's view: hand back
+        return stop("stuck")
     if holding and t["held"] != t["target"]:
         return "let-go", {}
     if t["goal"] == "press":
@@ -297,6 +309,26 @@ def _views(names: list[str], rng: random.Random, faults: bool) -> dict[str, str]
     return states
 
 
+def _move_in_view(world: Any, scene: TableScene, camera: Any) -> tuple[float, float]:
+    """Someone moves the meant thing: to the scene's spot, or, if the robot's main camera
+    can't see it there (the trouble is a moved thing, not a hidden one), to the nearest free
+    spot it can see. Returns where it went."""
+    from mushin.table.scene import _pool
+
+    others = [W.pose(world, k)[:2] for k in scene.objects if k != scene.target]
+    spots = [scene.moved_to] + sorted(
+        (xy for xy in _pool(scene.robot)
+         if all(math.dist(xy, o) >= 0.09 for o in others)),
+        key=lambda xy: math.dist(xy, scene.moved_to))[:20]
+    for xy in spots:
+        W.move_thing(world, scene.target, xy)
+        W.look(world)
+        if any(k == scene.target for *_, k, _ in W.detect(world, camera, random.Random(0), True)):
+            return xy
+    W.move_thing(world, scene.target, scene.moved_to)
+    return scene.moved_to
+
+
 def run_episode(scene: TableScene, chooser: Any, knockout: str = "none",
                 keep: Any = None, cameras: tuple[str, ...] | None = None,
                 view_faults: bool = True) -> dict[str, Any]:
@@ -326,8 +358,7 @@ def run_episode(scene: TableScene, chooser: Any, knockout: str = "none",
         for k in range(DECISIONS):
             if scene.moved_to is not None and not moved and k + 1 >= scene.moved_at \
                     and W.held_index(world) != scene.target:
-                W.move_thing(world, scene.target, scene.moved_to)
-                start[scene.target] = scene.moved_to
+                start[scene.target] = _move_in_view(world, scene, cams[names[0]])
                 moved = True
             W.look(world)
             states = _views(names, faults_rng, view_faults)
