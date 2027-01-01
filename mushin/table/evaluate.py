@@ -23,6 +23,7 @@ from typing import Any
 
 from mushin.table import loop as L
 from mushin.table import scene as S
+from mushin.table import world as W
 
 SEED = "mushin-dev-table"
 ROBOTS = ("panda", "g1", "spot")
@@ -54,7 +55,11 @@ def _play(job: tuple) -> list[dict[str, Any]]:
     for name in _OPTIONS["deciders"]:
         started = time.monotonic()
         try:
-            result = L.run_episode(scene, _chooser(name, _OPTIONS["url"]))
+            cameras = None
+            if _OPTIONS.get("camera"):  # one named camera only (main = the robot's first)
+                names = list(W.CAMERAS[robot])
+                cameras = (names[0] if _OPTIONS["camera"] == "main" else _OPTIONS["camera"],)
+            result = L.run_episode(scene, _chooser(name, _OPTIONS["url"]), cameras=cameras)
         except Exception as error:  # noqa: BLE001 - one broken goal must not stop the run
             result = {"finished": False, "outcome": f"crash: {error!r}"[:200], "report": None,
                       "trace": []}
@@ -95,6 +100,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--skip-families", default="")
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--camera", default=None,
+                        help="one camera only: main (each robot's first) or a camera's name")
     o = parser.parse_args(argv)
     o.out.mkdir(parents=True, exist_ok=True)
     results = o.out / "results.jsonl"
@@ -104,7 +111,7 @@ def main(argv: list[str] | None = None) -> int:
         done = {(r["robot"], r["goal"], r["family"], r.get("i"))
                 for r in map(json.loads, results.open())}
         jobs = [j for j in jobs if j not in done]
-    options = {"deciders": o.deciders.split(","), "url": o.http_url}
+    options = {"deciders": o.deciders.split(","), "url": o.http_url, "camera": o.camera}
     started = time.monotonic()
     with results.open("a") as sink:
         def write(rows: list[dict[str, Any]], job: tuple, k: int) -> None:
