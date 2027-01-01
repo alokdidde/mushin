@@ -8,6 +8,7 @@ allow_spot: false
 resources: {min_gpu_gb: 44, min_vcpus: 8, est_hours_per_unit: 12}
 work_units: 1
 command: >-
+  rm -f data/mounted_drawers/records.partial.jsonl &&
   hf download alokdidde/mushin-table-v1 --repo-type dataset --local-dir data/table &&
   python -m mushin.data.finalize data/mounted_drawers --config configs/data_m0.yaml &&
   python -m mushin.data.finalize data/table --config configs/data_m0.yaml &&
