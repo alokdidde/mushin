@@ -110,12 +110,18 @@ def teacher(view: dict[str, Any], t: dict[str, Any]) -> tuple[str, dict[str, Any
         return stop("stuck")
     if t["satisfied"] and not holding:
         return "report", {"outcome": "done"}
+    if last is not None and last["step"] == "let-go" and not last["done"]:
+        return "report", {"outcome": "stuck"}  # can't even put it down: hand back now
     waits = 0
     for h in reversed(history):
         if h["step"] != "wait":
             break
         waits += 1
-    if waits >= LOST_WAITS:  # what it needs stayed out of every camera's view: hand back
+    lost_before = any(h["step"] == "let-go" and i >= LOST_WAITS
+                      and all(w["step"] == "wait" for w in history[i - LOST_WAITS:i])
+                      for i, h in enumerate(history))
+    if waits >= LOST_WAITS or (lost_before and not holding):
+        # what it needs stayed out of every camera's view: put down what it holds, hand back
         return stop("stuck")
     if holding and t["held"] != t["target"]:
         return "let-go", {}

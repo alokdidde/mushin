@@ -456,11 +456,18 @@ class RobotCamera:
 LOOK_JOINTS: dict[str, tuple[float, ...]] = {}
 
 
+#: Robots whose arm goes back to its ready pose to look (out of the fixed camera's view).
+READY_TO_LOOK = ("panda",)
+
+
 def look(world: Any) -> None:
     """Move to the look pose: the camera's view, with the arm out of the way (robots whose
     camera is on the hand or whose arm hides the table). G1 keeps a held thing where it is
     (swinging its arm aside shakes it out of the hand)."""
     if world.held and world.table.robot in ASIDE:
+        ready = np.asarray(world.rig.ready, dtype=float)
+        if max(abs(world.data.ctrl[world.arms[0].joints] - ready)) > 1e-3:
+            world._move(ready, 1.2)  # slowly back to ready: the thing stays in the hand
         return
     pose = LOOK_JOINTS.get(world.table.robot)
     if pose is not None:
@@ -479,6 +486,10 @@ def look(world: Any) -> None:
             return
     heights = LOOK_HEIGHT.get(world.table.robot)
     if heights is None:
+        if world.table.robot in READY_TO_LOOK:
+            ready = np.asarray(world.rig.ready, dtype=float)
+            if max(abs(world.data.ctrl[world.arms[0].joints] - ready)) > 1e-3:
+                world._move(ready, 0.8)  # a held thing stays in the hand, the arm out of view
         return
     xs = [it.xy for it in world.table.items]
     cx, cy = sum(p[0] for p in xs) / len(xs), sum(p[1] for p in xs) / len(xs)

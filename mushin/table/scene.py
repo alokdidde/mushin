@@ -431,6 +431,12 @@ def sample(seed: str, robot: str, goal: str, family: str, split: str = "train",
         items[0] = dataclasses.replace(items[0], xy=(round(on[0], 4), round(on[1], 4)))
     elif family == "already":
         return None  # a pressed button looks the same as one that isn't
+    if goal in ("put", "stack") and expected in ("done", "ambiguous") and target is not None \
+            and dest is not None:
+        # The arm must be able to set the thing down there (uzumaki's place solves for it).
+        lift = 2 * items[dest].height_m + items[target].height_m
+        if not reachable(robot, items[dest].xy, lift):
+            return None
     hand_ms = rng.randint(*HAND_MS) if "hand" in troubles else None
     moved_to = None
     if "moved" in troubles and target is not None:
