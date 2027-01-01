@@ -63,6 +63,14 @@ def _bars(world: Any, camera: Any, rng: random.Random) -> list[Any]:
         out.append(Bar(colour=colour, u=round(at[0] + rng.gauss(0, JITTER), 4),
                        v=round(at[1] + rng.gauss(0, JITTER), 4), length_px=float(length),
                        height_px=3.0, pixels=int(length * 3)))
+    # A real detector also marks things that aren't handles now and then (a table edge, the
+    # robot's own joint): ``MUSHIN_FALSE_MARKS`` is the chance of one such mark per picture
+    # (training data only; Mushin must check each mark against the request).
+    if rng.random() < float(os.environ.get("MUSHIN_FALSE_MARKS", "0")):
+        length = rng.uniform(8.0, 40.0)
+        out.append(Bar(colour=rng.choice(("grey", "grey", "unknown")),
+                       u=round(rng.uniform(0.08, 0.92), 4), v=round(rng.uniform(0.1, 0.9), 4),
+                       length_px=length, height_px=3.0, pixels=int(length * 3)))
     from uzumaki_skills.mushin_eval.finder import label
 
     return label(out)
@@ -94,7 +102,8 @@ class MountedSceneCamera:
         self.world = world
         self.camera = W.RobotCamera(world, random.Random(f"{key}:{main}"), mount=mounts[main])
         self.second = None
-        if os.environ.get("MUSHIN_SECOND_CAMERA"):
+        share = os.environ.get("MUSHIN_SECOND_CAMERA")  # "1" always, or a share of goals
+        if share and random.Random(f"{key}:two").random() < float(share):
             name = next(c for c in mounts if c != main)
             self.second = (name, W.RobotCamera(world, random.Random(f"{key}:{name}"),
                                                mount=mounts[name]))
@@ -130,6 +139,7 @@ class MountedSceneCamera:
         self.view = self._view()
         image = self.camera.picture()
         LAST["image"], LAST["bars"] = image, _bars(world, self.camera, self.rng)
+        LAST["extra"] = self.extra()  # taken now too, with the arm still out of the way
         if back is not None:
             world._move(back, 0.8)
         return image

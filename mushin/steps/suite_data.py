@@ -229,7 +229,13 @@ class Recorder:
             taken = self.rng.choice([s for s in STEPS if s in view["steps"]])
             taken_params = self._random_params(taken, found)
             source = "explore"
+        extra = {}
+        if os.environ.get("MUSHIN_MOUNTED"):
+            from mushin.steps.mounted import LAST
+
+            extra = dict(LAST.get("extra") or {})
         self.moments.append({"view": json.loads(json.dumps(view)), "picture": images["scene"],
+                             "extra": extra,
                              "marks": found, "sizes": sizes, "truth": dict(truth), "best": best,
                              "params": params, "taken": taken, "taken_params": taken_params,
                              "source": source})
@@ -422,7 +428,9 @@ def make_record(scene: Any, moment: dict[str, Any], at: int, frame: str | None
                                                         "opening_m": truth["opening_m"],
                                                         "trouble": truth["trouble"]}},
         **seen,
-        "frames": {"scene": frame, "wrist": None},
+        "frames": {"scene": frame, "wrist": None,
+                   **{name: f"{frame[:-len('-scene.jpg')]}-{name}.jpg"
+                      for name in moment.get("extra", {})}},
         "teacher": {"option_id": teacher_oid, "parameters": params},
         "taken": {"option_id": option_id(moment["taken"], 1),
                   "parameters": moment["taken_params"], "source": moment["source"]},
@@ -468,6 +476,10 @@ def _set_aim(aim_m: float) -> None:
 def _job(job: tuple[int, float]) -> dict[str, Any]:
     index, epsilon = job
     _uzumaki()
+    if os.environ.get("MUSHIN_MOUNTED_DATA"):  # pictures from the robot's own cameras
+        from mushin.steps import mounted
+
+        mounted.patch()
     from uzumaki_skills.mushin_eval.loop import expected_answer, run_episode
 
     scene = sample_scene(index)
@@ -496,6 +508,8 @@ def _job(job: tuple[int, float]) -> dict[str, Any]:
     for at, moment in enumerate(recorder.moments):
         frame = f"images/{episode_id}-{at}-scene.jpg"
         images[frame] = _jpeg(moment["picture"])
+        for name, picture in moment.get("extra", {}).items():
+            images[f"images/{episode_id}-{at}-{name}.jpg"] = _jpeg(picture)
         record = make_record(scene, moment, at, frame)
         record["episode"] = {"success": bool(result["finished"]), "primary": result["outcome"],
                              "decisions_to_end": result["decisions"]}
