@@ -15,6 +15,7 @@ import io
 import json
 import math
 import multiprocessing
+import os
 import random
 import time
 from collections import Counter
@@ -254,7 +255,9 @@ def sample_scene(index: int) -> S.TableScene | None:
     robots = list(ROBOT_WEIGHTS)
     robot = rng.choices(robots, [ROBOT_WEIGHTS[r] for r in robots])[0]
     goal = rng.choice(S.goals(robot))
-    family = rng.choice([f for f in S.families(goal) if f != "new-looks"])
+    only = [f for f in os.environ.get("MUSHIN_TABLE_FAMILIES", "").split(",") if f]
+    fams = [f for f in S.families(goal) if f != "new-looks" and (not only or f in only)]
+    family = rng.choice(fams or [f for f in S.families(goal) if f != "new-looks"])
     return S.draw(f"{PREFIX}:{index}", robot, goal, family)
 
 
