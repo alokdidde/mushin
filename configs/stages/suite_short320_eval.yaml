@@ -1,0 +1,29 @@
+# Score the 320 px short-text checkpoint again with two changes, on the same GPU type as its first
+# scoring (H100 NVL) so the speed compares: the server's fallback when the finder marks nothing
+# (wait or report instead of no_match at once), and the fast causal-conv1d kernels (Qwen3.5's
+# linear-attention layers fall back to slow PyTorch code without them). The kernel build is
+# allowed to fail; pod_job.log then shows it and the run goes on with the fallback.
+name: suite-short320-eval
+image: runpod/base:1.0.2-cuda1281-ubuntu2404
+extras: train,gpu,sim
+allow_spot: false
+resources: {min_gpu_gb: 24, min_vcpus: 8, est_hours_per_unit: 1.5}
+work_units: 1
+command: >-
+  hf download alokdidde/mushin-runs suite-short320/suite_short320/checkpoint.pt --local-dir runs_in &&
+  (MAX_JOBS=8 timeout 1200 uv pip install --no-build-isolation causal-conv1d && python -c "import causal_conv1d; print('causal_conv1d', causal_conv1d.__version__)" || echo "causal-conv1d not installed") &&
+  mkdir -p runs/suite_short320_eval &&
+  (while true; do sleep 60; echo "memory $(free -m | awk '/Mem/{print $3"/"$2" MB"}'), $(ps -e --no-headers | wc -l) processes"; done &) &&
+  (while true; do python -m mushin.steps.serve runs_in/suite-short320/suite_short320/checkpoint.pt --device cuda; echo "server exited $?"; sleep 5; done >> runs/suite_short320_eval/serve.log 2>&1 &) &&
+  sleep 240 &&
+  MUJOCO_GL=egl PYTHONPATH=third_party/uzumaki/src python -m uzumaki_skills.mushin_eval run
+  --out runs/suite_short320_eval/suite --split dev --suite e2e-drawers-v2 --scenes 2100 --robots panda,spot,g1
+  --deciders "" --http-url http://127.0.0.1:8765 --http-name mushin
+  --knockouts none,blank --jobs 6
+out_dir: runs
+max_hours: 3.5
+disk_gb: 30
+budget_usd: 9
+secrets: [HF_TOKEN]
+env: {MUSHIN_OUT_REPO: alokdidde/mushin-runs, MUSHIN_OUT_PREFIX: suite-short320-eval, MUSHIN_SYNC_OUT: 1,
+      UZUMAKI_COMMIT: ef1e3e0cfc55bb31eeffdfe81444f37662ed1c96}

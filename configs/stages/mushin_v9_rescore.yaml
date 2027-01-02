@@ -1,0 +1,26 @@
+# v9 drawers re-scored with serve's re-grab fix (commit 1e84ddf): when no mark is visible after a
+# slip, aim where the hand was instead of falling back to "report done". Same 2,100 v2 dev drawer
+# scenes on the mounted cameras; no training.
+name: mushin-v9-rescore
+image: runpod/base:1.0.2-cuda1281-ubuntu2404
+extras: train,gpu,sim
+allow_spot: false
+resources: {min_gpu_gb: 24, min_vcpus: 8, est_hours_per_unit: 1.5}
+work_units: 1
+command: >-
+  MUJOCO_GL=osmesa python scripts/preflight_render.py &&
+  hf download alokdidde/mushin-runs --include "mushin-v9/mushin_v9/checkpoint.pt" --local-dir runs_in &&
+  mkdir -p runs/mushin_v9_rescore &&
+  (python -m mushin.steps.serve runs_in/mushin-v9/mushin_v9/checkpoint.pt --device cuda > runs/mushin_v9_rescore/serve.log 2>&1 &) &&
+  sleep 200 &&
+  MUJOCO_GL=osmesa PYTHONPATH=third_party/uzumaki/src python -m mushin.steps.mounted run
+  --out runs/mushin_v9_rescore/drawers --split dev --suite e2e-drawers-v2 --scenes 2100 --robots panda,spot,g1
+  --deciders "" --http-url http://127.0.0.1:8765 --http-name mushin --knockouts none --jobs 6
+out_dir: runs
+max_hours: 3
+disk_gb: 40
+budget_usd: 8
+secrets: [HF_TOKEN]
+env: {MUSHIN_OUT_REPO: alokdidde/mushin-runs, MUSHIN_OUT_PREFIX: mushin-v9-rescore, MUSHIN_SYNC_OUT: 1,
+      MUSHIN_DEPTH: 1,
+      UZUMAKI_COMMIT: ef1e3e0cfc55bb31eeffdfe81444f37662ed1c96}

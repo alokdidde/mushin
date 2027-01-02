@@ -1,0 +1,30 @@
+# Debug: v5's scoring run decided slowly (~4.5 s) and badly, though the same checkpoint decides
+# well in-process on the GPU. Score 60 dev scenes over HTTP as the stage did (6 simulator jobs),
+# first with the simulators rendering on the GPU (egl), then in software (osmesa).
+name: debug-score-gpu
+image: runpod/base:1.0.2-cuda1281-ubuntu2404
+extras: train,gpu,sim
+allow_spot: false
+resources: {min_gpu_gb: 44, min_vcpus: 8, est_hours_per_unit: 0.8}
+work_units: 1
+command: >-
+  mkdir -p runs/debug && hf download alokdidde/mushin-runs --include "suite-v5/suite_v5/checkpoint.pt" --local-dir runs_in &&
+  (MUSHIN_SAVE_VIEWS=runs/debug/views python -m mushin.steps.serve runs_in/suite-v5/suite_v5/checkpoint.pt --device cuda > runs/debug/serve.log 2>&1 &) &&
+  sleep 200 &&
+  MUJOCO_GL=egl PYTHONPATH=third_party/uzumaki/src python -m uzumaki_skills.mushin_eval run
+  --out runs/debug/egl --split dev --suite e2e-drawers-v2 --scenes 2100 --robots panda
+  --families one-drawer --deciders "" --http-url http://127.0.0.1:8765 --http-name mushin
+  --knockouts none --jobs 6 > runs/debug/egl.log 2>&1;
+  echo ---- osmesa >> runs/debug/serve.log;
+  MUJOCO_GL=osmesa PYTHONPATH=third_party/uzumaki/src python -m uzumaki_skills.mushin_eval run
+  --out runs/debug/osmesa --split dev --suite e2e-drawers-v2 --scenes 2100 --robots panda
+  --families one-drawer --deciders "" --http-url http://127.0.0.1:8765 --http-name mushin
+  --knockouts none --jobs 6 > runs/debug/osmesa.log 2>&1; tail -5 runs/debug/serve.log
+out_dir: runs
+max_hours: 0.8
+disk_gb: 30
+container_disk_gb: 60
+budget_usd: 6
+secrets: [HF_TOKEN]
+env: {MUSHIN_OUT_REPO: alokdidde/mushin-runs, MUSHIN_OUT_PREFIX: debug-score-gpu, MUSHIN_SYNC_OUT: 1,
+      UZUMAKI_COMMIT: ef1e3e0cfc55bb31eeffdfe81444f37662ed1c96}

@@ -1,0 +1,38 @@
+# v5: data v5 (Mushin's own finder), marks compared with each other, 30,000 updates; then the same
+# 2,100 v2 dev scenes with Mushin's finder (real and blank pictures), and once more with the
+# suite's old finder (real pictures) so each change's gain shows. Six simulator workers.
+name: suite-v5
+image: runpod/base:1.0.2-cuda1281-ubuntu2404
+extras: train,gpu,sim
+allow_spot: false
+resources: {min_gpu_gb: 44, min_vcpus: 8, est_hours_per_unit: 8.5}   # unit: 30,000 updates + two suite runs (v4: 20,000 took ~1.8 h)
+work_units: 1
+command: >-
+  python -m mushin.data.finalize data/suite_finder5 --config configs/data_m0.yaml &&
+  hf download alokdidde/mushin-runs --include "sft-warmup/*" --local-dir runs_in &&
+  mkdir -p runs/qwen35_08b_warmup &&
+  cp runs_in/sft-warmup/qwen35_08b_warmup/checkpoint.pt runs/qwen35_08b_warmup/ &&
+  python -m mushin.train.sft --config configs/suite_v5.yaml &&
+  rm -r runs/qwen35_08b_warmup &&
+  (python -m mushin.steps.serve runs/suite_v5/checkpoint.pt --device cuda > runs/suite_v5/serve.log 2>&1 & echo $! > serve.pid) &&
+  sleep 240 &&
+  MUJOCO_GL=egl PYTHONPATH=third_party/uzumaki/src python -m uzumaki_skills.mushin_eval run
+  --out runs/suite_v5/suite --split dev --suite e2e-drawers-v2 --scenes 2100 --robots panda,spot,g1
+  --deciders "" --http-url http://127.0.0.1:8765 --http-name mushin
+  --knockouts none,blank --jobs 6 &&
+  (kill $(cat serve.pid) || true) && sleep 10 &&
+  (MUSHIN_FINDER=suite python -m mushin.steps.serve runs/suite_v5/checkpoint.pt --device cuda > runs/suite_v5/serve_oldfinder.log 2>&1 &) &&
+  sleep 240 &&
+  MUJOCO_GL=egl PYTHONPATH=third_party/uzumaki/src python -m uzumaki_skills.mushin_eval run
+  --out runs/suite_v5/suite_oldfinder --split dev --suite e2e-drawers-v2 --scenes 2100 --robots panda,spot,g1
+  --deciders "" --http-url http://127.0.0.1:8765 --http-name mushin
+  --knockouts none --jobs 6
+out_dir: runs
+max_hours: 7
+disk_gb: 60
+container_disk_gb: 80     # the data is unpacked on the container disk
+budget_usd: 30
+secrets: [HF_TOKEN]
+env: {MUSHIN_DATA_REPO: alokdidde/mushin-suite-finder-v5, MUSHIN_DATA_DIR: data/suite_finder5,
+      MUSHIN_OUT_REPO: alokdidde/mushin-runs, MUSHIN_OUT_PREFIX: suite-v5, MUSHIN_SYNC_OUT: 1,
+      UZUMAKI_COMMIT: ef1e3e0cfc55bb31eeffdfe81444f37662ed1c96}

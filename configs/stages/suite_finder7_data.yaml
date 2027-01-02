@@ -1,0 +1,24 @@
+# Data v7 (Alok, 31 Dec): like v6 but marked by the suite's old finder (MUSHIN_FINDER=suite), as
+# v4's data was: data marked by Mushin's own finder broke no-match and twins (cause runs A/B,
+# 30 Dec). The new finder is used only when serving. v4's family mix, aiming errors in 40% of
+# episodes, new seeds (episodes 207,000 on).
+name: suite-finder7-data
+image: runpod/base:1.0.2-ubuntu2404
+extras: sim,dev
+resources:
+  min_gpu_gb: 0
+  min_vcpus: 32
+  core_hours_per_unit: 0.25
+work_units: 150              # thousands of decisions
+command: >-
+  MUJOCO_GL=osmesa python -m mushin.steps.suite_data --out data/suite_finder7 --start 207000 --episodes 50000 --workers 30 --shard-episodes 500
+out_dir: data/suite_finder7
+max_hours: 4
+disk_gb: 40
+budget_usd: 10
+secrets: [HF_TOKEN]
+env: {MUSHIN_OUT_REPO: alokdidde/mushin-suite-finder-v7, MUSHIN_OUT_REPO_TYPE: dataset,
+      MUSHIN_RESUME: 1, MUSHIN_FINDER: suite,
+      MUSHIN_FAMILY_WEIGHTS: "ambiguous=8,no-match=8,twins=6,several=6",
+      MUSHIN_AIM_SHARE: "0.4", MUSHIN_AIM_M: "0.003-0.012",
+      UZUMAKI_COMMIT: ef1e3e0cfc55bb31eeffdfe81444f37662ed1c96}

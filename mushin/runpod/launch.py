@@ -87,8 +87,9 @@ def pod_spec(stage: dict[str, Any], pick: Ranked, commit: str) -> dict[str, Any]
         "interruptible": pick.offer.spot,
         # pod_job.sh works under /workspace, which RunPod mounts as a separate volume (20 GB
         # unless asked): disk_gb sizes that volume. The container disk only holds the image,
-        # caches and the pod log.
-        "containerDiskInGb": 30,
+        # caches and the pod log; and the training data, which pod_job.sh unpacks there
+        # (container_disk_gb: v5's 4 GB of shards filled 30 GB next to a second torch install).
+        "containerDiskInGb": stage.get("container_disk_gb", 30),
         "volumeInGb": stage.get("disk_gb", 60),
         "volumeMountPath": "/workspace",
         "env": env,

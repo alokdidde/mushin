@@ -1,0 +1,38 @@
+# v8: train configs/mushin_v8.yaml on drawers + tabletop (mounted cameras), then score it on the
+# 2,100 v2 dev drawer scenes through the mounted cameras and on the tabletop dev goals (rules and
+# ceiling played on the same tabletop goals). Simulators draw in software.
+name: mushin-v8
+image: runpod/base:1.0.2-cuda1281-ubuntu2404
+extras: train,gpu,sim
+allow_spot: false
+resources: {min_gpu_gb: 44, min_vcpus: 8, est_hours_per_unit: 12}
+work_units: 1
+command: >-
+  rm -f data/mounted_drawers/records.partial.jsonl &&
+  hf download alokdidde/mushin-table-v1 --repo-type dataset --local-dir data/table &&
+  python -m mushin.data.finalize data/mounted_drawers --config configs/data_m0.yaml &&
+  python -m mushin.data.finalize data/table --config configs/data_m0.yaml &&
+  MUJOCO_GL=osmesa python scripts/preflight_render.py &&
+  hf download alokdidde/mushin-runs --include "sft-warmup/*" --local-dir runs_in &&
+  mkdir -p runs/qwen35_08b_warmup &&
+  cp runs_in/sft-warmup/qwen35_08b_warmup/checkpoint.pt runs/qwen35_08b_warmup/ &&
+  python -m mushin.train.sft --config configs/mushin_v8.yaml &&
+  rm -r runs/qwen35_08b_warmup &&
+  (python -m mushin.steps.serve runs/mushin_v8/checkpoint.pt --device cuda > runs/mushin_v8/serve.log 2>&1 &) &&
+  sleep 200 &&
+  MUJOCO_GL=osmesa PYTHONPATH=third_party/uzumaki/src python -m mushin.steps.mounted run
+  --out runs/mushin_v8/drawers --split dev --suite e2e-drawers-v2 --scenes 2100 --robots panda,spot,g1
+  --deciders "" --http-url http://127.0.0.1:8765 --http-name mushin --knockouts none,blank --jobs 6 &&
+  MUJOCO_GL=osmesa python -m mushin.table.evaluate --out runs/mushin_v8/table --per-cell 4
+  --deciders mushin,rules,ceiling --http-url http://127.0.0.1:8765 --jobs 6 &&
+  MUJOCO_GL=osmesa python -m mushin.table.evaluate --out runs/mushin_v8/table_main_camera
+  --per-cell 2 --camera main --deciders mushin --http-url http://127.0.0.1:8765 --jobs 6
+out_dir: runs
+max_hours: 10
+disk_gb: 60
+container_disk_gb: 100
+budget_usd: 45
+secrets: [HF_TOKEN]
+env: {MUSHIN_DATA_REPO: alokdidde/mushin-mounted-drawers-v1, MUSHIN_DATA_DIR: data/mounted_drawers,
+      MUSHIN_OUT_REPO: alokdidde/mushin-runs, MUSHIN_OUT_PREFIX: mushin-v8, MUSHIN_SYNC_OUT: 1,
+      UZUMAKI_COMMIT: ef1e3e0cfc55bb31eeffdfe81444f37662ed1c96}

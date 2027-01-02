@@ -120,21 +120,56 @@ def make_example(record: dict[str, Any], cards: dict[str, Any], backbone: Backbo
         return Example(record["record_id"], encoded, layout, Targets(
             empty, IGNORE, empty, [], [], point_target(record, layout.scene[1:])))
     images = None
+    data = record.get("_dir", data)  # records mixed in from another dataset carry their folder
     if frames and data is not None:
         images = {v: Image.open(data / p) for v, p in record["frames"].items() if p is not None}
     encoded = backbone.encode(segments(
-        record, cards, images, rng, with_results, backbone.object_patches, backbone.pointing))
+        record, cards, images, rng, with_results, backbone.object_patches, backbone.pointing,
+        getattr(backbone, "short_text", False),
+        wide=getattr(backbone, "wide_patches", False)))
     layout = layout_from_tags(encoded.tags)
     return Example(record["record_id"], encoded, layout, targets_for(record, layout))
+
+
+def load_mixed(extra: Sequence[dict[str, Any]], records: list[dict[str, Any]],
+               cards: dict[str, Any]) -> list[float]:
+    """Append each ``extra`` dataset ({dir, splits, limit, share}) to ``records`` and its cards
+    to ``cards``; return per-record sampling weights so that each extra dataset makes up
+    ``share`` of the samples drawn and the base dataset the rest."""
+    base = len(records)
+    groups = []
+    for spec in extra:
+        folder = Path(spec["dir"])
+        more, more_cards = load_dataset(folder, spec.get("splits"), spec.get("limit"))
+        for name in ("tasks", "skills"):
+            clash = set(cards[name]) & set(more_cards[name])
+            if any(cards[name][k] != more_cards[name][k] for k in clash):
+                raise ValueError(f"{folder}: cards.json {name} disagree with the base dataset")
+            cards[name].update(more_cards[name])
+        for record in more:
+            record["_dir"] = folder
+        groups.append((len(more), float(spec["share"])))
+        records += more
+    rest = 1.0 - sum(share for _, share in groups)
+    if rest <= 0:
+        raise ValueError("data.extra shares must add up to less than 1")
+    weights = [rest / base] * base
+    for count, share in groups:
+        weights += [share / count] * count
+    return weights
 
 
 class DecisionDataset(torch.utils.data.Dataset):
     def __init__(self, records: list[dict[str, Any]], cards: dict[str, Any], backbone: Backbone,
                  data: Path | None, shuffle_options: bool, frames: bool = True,
-                 seed: int = 0, with_results: bool = False) -> None:
+                 seed: int = 0, with_results: bool = False, result_dropout: float = 0.0
+                 ) -> None:
         self.records, self.cards, self.backbone = records, cards, backbone
         self.data, self.shuffle, self.frames = data, shuffle_options, frames
         self.with_results = with_results  # show earlier steps' tool results
+        #: Share of training examples shown without those results (the steps stay), so the
+        #: model checks the picture (is the drawer really open?) instead of trusting them.
+        self.result_dropout = result_dropout
         self.rng = random.Random(seed)
 
     def __len__(self) -> int:
@@ -142,8 +177,12 @@ class DecisionDataset(torch.utils.data.Dataset):
 
     def __getitem__(self, index: int) -> Example:
         rng = random.Random(self.rng.random()) if self.shuffle else None
+        results = self.with_results
+        drop = self.result_dropout
+        if results and rng is not None and drop and rng.random() < drop:
+            results = False
         return make_example(self.records[index], self.cards, self.backbone, self.data, rng,
-                            self.frames, self.with_results)
+                            self.frames, results)
 
 
 def collate(backbone: Backbone):

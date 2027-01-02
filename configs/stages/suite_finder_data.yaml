@@ -1,0 +1,20 @@
+# Step-choice records for the finder design (mushin.steps.suite_data v2): uzumaki PR 55's v2
+# scenes with training seeds, Spot and colours never trained on kept out; the suite's camera
+# finder marks the handles. About 3.6 decisions per goal, so 17,000 goals give about 60,000.
+name: suite-finder-data
+image: runpod/base:1.0.2-ubuntu2404
+extras: sim,dev
+resources:
+  min_gpu_gb: 0
+  min_vcpus: 16
+  core_hours_per_unit: 1
+work_units: 60              # thousands of decisions
+command: >-
+  MUJOCO_GL=egl python -m mushin.steps.suite_data --out data/suite_finder --episodes 17000 --workers $(( $(nproc) - 2 )) --shard-episodes 500
+out_dir: data/suite_finder
+max_hours: 4
+disk_gb: 20
+budget_usd: 5
+secrets: [HF_TOKEN]
+env: {MUSHIN_OUT_REPO: alokdidde/mushin-suite-finder-v1, MUSHIN_OUT_REPO_TYPE: dataset,
+      MUSHIN_RESUME: 1, UZUMAKI_COMMIT: ef1e3e0cfc55bb31eeffdfe81444f37662ed1c96}

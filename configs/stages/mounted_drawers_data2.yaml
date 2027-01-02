@@ -1,0 +1,27 @@
+# Drawer data on the robots' own mounted cameras (Alok, 1 Jan 2027): Panda's mast camera, G1's
+# head, Spot held out. The robot's second camera (Panda wrist, G1 chest) in 70% of goals; the
+# handle detector misses some handles and marks something else now and then (15% of pictures),
+# as a real detector would. v4's family mix, aiming errors in 40% of episodes, new seeds.
+# v2 (Alok, 2 Jan): each mark also carries the stereo camera's depth, how far its handle stands
+# out from the chest (MUSHIN_DEPTH).
+name: mounted-drawers-data2
+image: runpod/base:1.0.2-ubuntu2404
+extras: sim,dev
+resources:
+  min_gpu_gb: 0
+  min_vcpus: 32
+  core_hours_per_unit: 0.6
+work_units: 130              # thousands of decisions
+command: >-
+  MUJOCO_GL=osmesa python -m mushin.steps.suite_data --out data/mounted_drawers2 --start 600000 --episodes 45000 --workers 30 --shard-episodes 500
+out_dir: data/mounted_drawers2
+max_hours: 5
+disk_gb: 60
+budget_usd: 12
+secrets: [HF_TOKEN]
+env: {MUSHIN_OUT_REPO: alokdidde/mushin-mounted-drawers-v2, MUSHIN_OUT_REPO_TYPE: dataset,
+      MUSHIN_RESUME: 1, MUSHIN_MOUNTED_DATA: 1, MUSHIN_DEPTH: 1, MUSHIN_SECOND_CAMERA: "0.7",
+      MUSHIN_FALSE_MARKS: "0.15",
+      MUSHIN_FAMILY_WEIGHTS: "ambiguous=8,no-match=8,twins=6,several=6",
+      MUSHIN_AIM_SHARE: "0.4", MUSHIN_AIM_M: "0.003-0.012",
+      UZUMAKI_COMMIT: ef1e3e0cfc55bb31eeffdfe81444f37662ed1c96}

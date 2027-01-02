@@ -15,7 +15,8 @@ from mushin.model.head import MushinModel
 def build_model(config: dict[str, Any]) -> MushinModel:
     torch.manual_seed(config.get("train", {}).get("seed", 0))
     backbone = build_backbone(dict(config["backbone"]))
-    model = MushinModel(backbone, config.get("head_width", 256))
+    model = MushinModel(backbone, config.get("head_width", 256),
+                        compare=bool(config.get("compare_marks", False)))
     if config.get("stage") == "lora":
         lora = config.get("lora", {})
         if isinstance(backbone, VisionLanguageBackbone):

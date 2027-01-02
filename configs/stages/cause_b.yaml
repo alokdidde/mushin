@@ -1,0 +1,33 @@
+# Cause run B (Alok, 30 Dec): v4's training code (commit 24f0d28) on v6's data, v6's drawer
+# config without real footage, 10,000 updates; served with today's code. If it fails like
+# v5/v6, the data is to blame.
+name: cause-b
+image: runpod/base:1.0.2-cuda1281-ubuntu2404
+extras: train,gpu,sim
+allow_spot: false
+resources: {min_gpu_gb: 44, min_vcpus: 8, est_hours_per_unit: 4.5}
+work_units: 1
+command: >-
+  python -m mushin.data.finalize data/suite_finder6 --config configs/data_m0.yaml &&
+  hf download alokdidde/mushin-runs --include "sft-warmup/*" --local-dir runs_in &&
+  mkdir -p runs/qwen35_08b_warmup &&
+  cp runs_in/sft-warmup/qwen35_08b_warmup/checkpoint.pt runs/qwen35_08b_warmup/ &&
+  git checkout 24f0d28 -- mushin/train mushin/model &&
+  python -m mushin.train.sft --config configs/suite_v6.yaml --set "data.extra=[]" --set train.max_steps=10000 --set out=runs/cause_b &&
+  git checkout HEAD -- mushin/train mushin/model &&
+  rm -r runs/qwen35_08b_warmup &&
+  (python -m mushin.steps.serve runs/cause_b/checkpoint.pt --device cuda > runs/cause_b/serve.log 2>&1 &) &&
+  sleep 200 &&
+  MUJOCO_GL=osmesa PYTHONPATH=third_party/uzumaki/src python -m uzumaki_skills.mushin_eval run
+  --out runs/cause_b/suite --split dev --suite e2e-drawers-v2 --scenes 2100 --robots panda,spot,g1
+  --families no-match,ambiguous,twins,several,one-drawer --deciders "" --http-url http://127.0.0.1:8765 --http-name mushin
+  --knockouts none --jobs 6
+out_dir: runs
+max_hours: 4
+disk_gb: 40
+container_disk_gb: 80
+budget_usd: 20
+secrets: [HF_TOKEN]
+env: {MUSHIN_DATA_REPO: alokdidde/mushin-suite-finder-v6, MUSHIN_DATA_DIR: data/suite_finder6,
+      MUSHIN_OUT_REPO: alokdidde/mushin-runs, MUSHIN_OUT_PREFIX: cause-b, MUSHIN_SYNC_OUT: 1,
+      UZUMAKI_COMMIT: ef1e3e0cfc55bb31eeffdfe81444f37662ed1c96}

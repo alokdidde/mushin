@@ -1,0 +1,24 @@
+# Finder records v5 (Alok, 28 Dec: "do as you suggested"): Mushin's own finder (metal handles
+# marked on the grip), new seeds (episodes 57,000 on), about 2.5x v4's decisions, in a balanced
+# mix: ambiguous and no-match back down from v4's 8 (v4 became too quick to say them), more
+# already-done, moved-back, several-trouble, twins, several handles and metal rows.
+# Fixed 30 workers on 32 vCPU: inside a pod nproc can count the host's cores.
+name: suite-finder5-data
+image: runpod/base:1.0.2-ubuntu2404
+extras: sim,dev
+resources:
+  min_gpu_gb: 0
+  min_vcpus: 32
+  core_hours_per_unit: 0.2      # v4 made 110k decisions in ~30 min on 32 vCPU
+work_units: 300              # thousands of decisions
+command: >-
+  MUJOCO_GL=egl python -m mushin.steps.suite_data --out data/suite_finder5 --start 57000 --episodes 100000 --workers 30 --shard-episodes 500
+out_dir: data/suite_finder5
+max_hours: 5
+disk_gb: 40
+budget_usd: 12
+secrets: [HF_TOKEN]
+env: {MUSHIN_OUT_REPO: alokdidde/mushin-suite-finder-v5, MUSHIN_OUT_REPO_TYPE: dataset,
+      MUSHIN_RESUME: 1, MUSHIN_FINDER: mushin,
+      MUSHIN_FAMILY_WEIGHTS: "ambiguous=3,no-match=3,twins=5,several=5,already-done=4,moved=4,combined=4,combined-hard=4,metal-row=3,metal-handle=3",
+      UZUMAKI_COMMIT: ef1e3e0cfc55bb31eeffdfe81444f37662ed1c96}

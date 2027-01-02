@@ -34,8 +34,12 @@ class Backbone(nn.Module):
     hidden_size: int
     #: Put the picture's feature at each listed object's position beside its name.
     object_patches: bool = False
+    #: Each object's patch also brings the 8 picture cells around it.
+    wide_patches: bool = False
     #: Find the object in the scene picture; the text then has no object list.
     pointing: bool = False
+    #: Shorter text for speed: short intro and step descriptions, no repeated "Inputs" lines.
+    short_text: bool = False
 
     def encode_text(self, text: str) -> list[int]:
         raise NotImplementedError
@@ -73,10 +77,11 @@ class Backbone(nn.Module):
                     first, rows, columns = grids[segment.view]
                     tag, out.scene = (*tag, first, rows, columns), (first, rows * columns)
                 out.tags.append((tag, len(out.input_ids) - 1))
-        for slot, (view, u, v) in slots:
+        for slot, (view, u, v, *step) in slots:
             first, rows, columns = grids[view]
-            row = min(rows - 1, max(0, int(v * rows)))
-            column = min(columns - 1, max(0, int(u * columns)))
+            dx, dy = step if step else (0, 0)  # a neighbouring cell (wide patches)
+            row = min(rows - 1, max(0, int(v * rows) + dy))
+            column = min(columns - 1, max(0, int(u * columns) + dx))
             out.patches.append((slot, first + row * columns + column))
         return out
 
@@ -312,10 +317,14 @@ def tiny_qwen35_config() -> Any:
 def build_backbone(spec: dict[str, Any]) -> Backbone:
     spec = dict(spec)
     patches, pointing = spec.pop("object_patches", False), spec.pop("pointing", False)
+    short = spec.pop("short_text", False)
+    wide = spec.pop("wide_patches", False)
     if patches and pointing:
         raise ValueError("object_patches needs the object positions that pointing leaves out")
     backbone = _build(spec)
     backbone.object_patches, backbone.pointing = patches, pointing
+    backbone.short_text = short
+    backbone.wide_patches = wide
     return backbone
 
 

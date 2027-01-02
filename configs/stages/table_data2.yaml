@@ -1,0 +1,21 @@
+# Tabletop data v2 (Alok, 2 Jan 2027): as v1, plus mats of many sizes and finished stacks (a cube
+# that fell off is not done). Tabletop data (Alok, 1 Jan 2027): put, stack, slide, press with several described things and
+# troubles, seen through both of the robot's mounted cameras (one camera only in 30% of goals;
+# cameras sometimes missing, blocked or late). Panda and G1; Spot held out.
+name: table-data2
+image: runpod/base:1.0.2-ubuntu2404
+extras: sim,dev
+resources:
+  min_gpu_gb: 0
+  min_vcpus: 32
+  core_hours_per_unit: 2.0
+work_units: 45               # thousands of decisions
+command: >-
+  MUJOCO_GL=osmesa python -m mushin.table.data --out data/table --start 100000 --episodes 16000 --workers 31 --shard-episodes 400
+out_dir: data/table
+max_hours: 6
+disk_gb: 60
+budget_usd: 8
+secrets: [HF_TOKEN]
+env: {MUSHIN_OUT_REPO: alokdidde/mushin-table-v2, MUSHIN_OUT_REPO_TYPE: dataset,
+      MUSHIN_RESUME: 1, UZUMAKI_COMMIT: ef1e3e0cfc55bb31eeffdfe81444f37662ed1c96}

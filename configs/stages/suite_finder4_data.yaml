@@ -1,0 +1,22 @@
+# Finder records v4 (Alok, 28 Dec: "more and harder training for the four groups"): the v3
+# recipe on new seeds (episodes 17,000 on), drawn far more often from ambiguous, no-match,
+# twins and several handles, the four groups v3 still loses to the rules on. Fixed 30 workers on 32 vCPU:
+# inside a pod nproc can count the host's cores.
+name: suite-finder4-data
+image: runpod/base:1.0.2-ubuntu2404
+extras: sim,dev
+resources:
+  min_gpu_gb: 0
+  min_vcpus: 32
+  core_hours_per_unit: 1
+work_units: 130              # thousands of decisions
+command: >-
+  MUJOCO_GL=egl python -m mushin.steps.suite_data --out data/suite_finder4 --start 17000 --episodes 40000 --workers 30 --shard-episodes 500
+out_dir: data/suite_finder4
+max_hours: 5
+disk_gb: 20
+budget_usd: 8
+secrets: [HF_TOKEN]
+env: {MUSHIN_OUT_REPO: alokdidde/mushin-suite-finder-v4, MUSHIN_OUT_REPO_TYPE: dataset,
+      MUSHIN_RESUME: 1,
+      MUSHIN_FAMILY_WEIGHTS: "ambiguous=8,no-match=8,twins=6,several=6", UZUMAKI_COMMIT: ef1e3e0cfc55bb31eeffdfe81444f37662ed1c96}

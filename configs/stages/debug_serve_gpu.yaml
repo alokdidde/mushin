@@ -1,0 +1,20 @@
+# Debug: why v5 decided slowly and badly on the GPU (scripts/debug_serve_gpu.py). ~20 minutes.
+name: debug-serve-gpu
+image: runpod/base:1.0.2-cuda1281-ubuntu2404
+extras: train,gpu,sim
+allow_spot: false
+resources: {min_gpu_gb: 44, min_vcpus: 8, est_hours_per_unit: 0.6}
+work_units: 1
+command: >-
+  mkdir -p runs/debug &&
+  (MUJOCO_GL=egl PYTHONPATH=third_party/uzumaki/src python scripts/debug_finder_render.py > runs/debug/egl.jsonl 2> runs/debug/egl.err;
+  MUJOCO_GL=osmesa PYTHONPATH=third_party/uzumaki/src python scripts/debug_finder_render.py > runs/debug/osmesa.jsonl 2> runs/debug/osmesa.err;
+  nvidia-smi > runs/debug/smi.txt; tail -3 runs/debug/*.err; wc -l runs/debug/*.jsonl)
+out_dir: runs
+max_hours: 1
+disk_gb: 30
+container_disk_gb: 60
+budget_usd: 5
+secrets: [HF_TOKEN]
+env: {MUSHIN_OUT_REPO: alokdidde/mushin-runs, MUSHIN_OUT_PREFIX: debug-serve-gpu, MUSHIN_SYNC_OUT: 1,
+      UZUMAKI_COMMIT: ef1e3e0cfc55bb31eeffdfe81444f37662ed1c96}

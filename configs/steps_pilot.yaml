@@ -1,0 +1,26 @@
+# Step planner pilot (Mushin v0.2's job: one short goal, one small step at a time). Trains on
+# mushin.steps.build records (family steps) with the pictures, the last 4 steps and their
+# results and readings. Scored by mushin.steps.evaluate on the stepstest family only.
+stage: lora
+init: runs/qwen35_08b_warmup/checkpoint.pt
+backbone: {kind: vlm, name: Qwen/Qwen3.5-0.8B, dtype: bfloat16, attn_implementation: sdpa,
+           object_patches: true}   # each listed handle comes with what the camera shows there
+head_width: 256
+lora: {rank: 16, alpha: 32, dropout: 0.05}
+data: {dir: data/steps, train_splits: null, limit: 20000, eval_splits: train, eval_limit: 200,
+       frames: true, with_results: true}
+train:
+  device: auto
+  max_steps: 5000
+  batch_size: 8
+  grad_accum: 1
+  lr: 2.0e-4
+  head_lr: 2.0e-4
+  weight_decay: 0.01
+  warmup_steps: 100
+  log_every: 50
+  checkpoint_minutes: 15
+  workers: 8
+  seed: 0
+loss: {choice: 1.0, brier: 0.1, success: 0.5, params: 2.0}
+out: runs/steps_pilot

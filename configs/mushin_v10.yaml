@@ -1,0 +1,30 @@
+# v10 (2 Jan 2027): v8 model (no wide patches), drawer data with handle depth (v9 data),
+# tabletop data v2 (mats of many sizes, finished stacks). v8 (Alok, 1 Jan 2027): one Mushin for drawers and tabletop goals, seen through the robots' own
+# mounted cameras (one or two per goal). v7's recipe; tabletop records mixed in at 35% of the
+# samples drawn.
+stage: lora
+init: runs/qwen35_08b_warmup/checkpoint.pt
+backbone: {kind: vlm, name: Qwen/Qwen3.5-0.8B, dtype: bfloat16, attn_implementation: sdpa,
+           object_patches: true, image_side: null,
+           short_text: true}
+head_width: 256
+lora: {rank: 16, alpha: 32, dropout: 0.05}
+data: {dir: data/mounted_drawers2, train_splits: null, limit: 150000, eval_splits: train,
+       eval_limit: 300, frames: true, with_results: true,
+       mark_sizes: true,
+       extra: [{dir: data/table, splits: null, limit: 80000, share: 0.35}]}
+train:
+  device: auto
+  max_steps: 28000             # ~1.2 passes over the drawers, ~2 over the tabletop records
+  batch_size: 8
+  grad_accum: 1
+  lr: 2.0e-4
+  head_lr: 2.0e-4
+  weight_decay: 0.01
+  warmup_steps: 100
+  log_every: 50
+  checkpoint_minutes: 15
+  workers: 8
+  seed: 0
+loss: {choice: 1.0, brier: 0.1, success: 0.5, params: 2.0}
+out: runs/mushin_v10

@@ -1,0 +1,21 @@
+# Step-choice records in the Uzumaki end-to-end suite's own view (mushin.steps.suite_data) on a
+# CPU pod: the suite's scene code with training seeds, Spot and new colours kept out. About 3.7
+# decisions per episode, so 8,000 episodes give about 30,000. Needs uzumaki PR 55 (a948163).
+# NOT LAUNCHED: waits for Alok's go.
+name: suite-steps-data
+image: runpod/base:1.0.2-ubuntu2404
+extras: sim,dev
+resources:
+  min_gpu_gb: 0
+  min_vcpus: 16
+  core_hours_per_unit: 1
+work_units: 30              # thousands of decisions
+command: >-
+  MUJOCO_GL=egl python -m mushin.steps.suite_data --out data/suite_steps --episodes 8000 --workers $(( $(nproc) - 2 )) --shard-episodes 250
+out_dir: data/suite_steps
+max_hours: 4
+disk_gb: 20
+budget_usd: 4
+secrets: [HF_TOKEN]
+env: {MUSHIN_OUT_REPO: alokdidde/mushin-suite-steps-v1, MUSHIN_OUT_REPO_TYPE: dataset,
+      MUSHIN_RESUME: 1, UZUMAKI_COMMIT: a948163e3d26a3c0ebbae29aa0a41eeb33063a0b}
