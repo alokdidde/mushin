@@ -215,7 +215,8 @@ class Recorder:
 
         assert truth is not None
         sizes: dict[str, int] = {}
-        found = marks(images["scene"], sizes)
+        depths: dict[str, float] = {}
+        found = marks(images["scene"], sizes, depths)
         best, params = fair_teacher(view, truth)
         if "point_u" in params:
             # The robot can only aim at a mark; when the finder missed the handle, the teacher
@@ -236,7 +237,8 @@ class Recorder:
             extra = dict(LAST.get("extra") or {})
         self.moments.append({"view": json.loads(json.dumps(view)), "picture": images["scene"],
                              "extra": extra,
-                             "marks": found, "sizes": sizes, "truth": dict(truth), "best": best,
+                             "marks": found, "sizes": sizes, "depths": depths,
+                             "truth": dict(truth), "best": best,
                              "params": params, "taken": taken, "taken_params": taken_params,
                              "source": source})
         taken_params = {k: v for k, v in taken_params.items() if k != "object"}
@@ -353,7 +355,8 @@ def _found(picture: Any) -> list[Any]:
     return find_handles(picture)
 
 
-def marks(picture: Any, sizes: dict[str, int] | None = None) -> dict[str, tuple[float, float]]:
+def marks(picture: Any, sizes: dict[str, int] | None = None,
+          depths: dict[str, float] | None = None) -> dict[str, tuple[float, float]]:
     """The handles the camera finder sees in the picture (an RGB uint8 array), as marks
     ``b1``.. in reading order (top to bottom, left to right), with their place in the picture.
     ``sizes``, when given, is filled with each mark's length in pixels (as the finder measures
@@ -362,6 +365,11 @@ def marks(picture: Any, sizes: dict[str, int] | None = None) -> dict[str, tuple[
     bars.sort(key=lambda b: (round(b.v, 2), b.u))
     if sizes is not None:
         sizes.update({name: round(b.length_px) for name, b in zip(MARKS, bars, strict=False)})
+    if depths is not None and os.environ.get("MUSHIN_DEPTH"):
+        from mushin.steps.mounted import depth_of
+
+        depths.update({name: d for name, b in zip(MARKS, bars, strict=False)
+                       if (d := depth_of(b)) is not None})
     return {name: (b.u, b.v) for name, b in zip(MARKS, bars, strict=False)}
 
 
@@ -378,7 +386,8 @@ def mark_at(found: dict[str, tuple[float, float]], point: Any) -> str | None:
 
 def decision_record(view: dict[str, Any], found: dict[str, tuple[float, float]],
                     record_id: str = "live/0", at: int | None = None,
-                    sizes: dict[str, int] | None = None) -> dict[str, Any]:
+                    sizes: dict[str, int] | None = None,
+                    depths: dict[str, float] | None = None) -> dict[str, Any]:
     """The part of a record the model reads, from the suite's view and the finder's marks: the
     same for training and for the server, so the two can't drift apart."""
     at = view["decision"] - 1 if at is None else at
@@ -392,7 +401,9 @@ def decision_record(view: dict[str, Any], found: dict[str, tuple[float, float]],
                         "decision": view["decision"], "left": view["left"],
                         "objects": {name: {"image": [round(u, 4), round(v, 4)],
                                            **({"length_px": sizes[name]}
-                                              if sizes and name in sizes else {})}
+                                              if sizes and name in sizes else {}),
+                                           **({"out_m": depths[name]}
+                                              if depths and name in depths else {})}
                                     for name, (u, v) in found.items()}},
         "history": _history(view["history"], max(0, at - len(view["history"]))),
         "options": [{"option_id": option_id(n, 1), "kind": "skill", "skill_id": n,
@@ -420,7 +431,8 @@ def make_record(scene: Any, moment: dict[str, Any], at: int, frame: str | None
         "uv": {} if target is None else {"target": [round(float(x), 4) for x in target]},
         "mark": params.get("object"), "held": bool(view["robot"]["holding"])}
     episode_id = scene.scene_id + "-" + scene.seed.rsplit(":", 1)[1]
-    seen = decision_record(view, moment["marks"], f"{episode_id}/{at}", at, moment.get("sizes"))
+    seen = decision_record(view, moment["marks"], f"{episode_id}/{at}", at, moment.get("sizes"),
+                           moment.get("depths"))
     record = {
         "schema": SCHEMA_ID, "episode_id": episode_id, "body": scene.robot,
         "seed": scene.seed.replace(":", "-"),

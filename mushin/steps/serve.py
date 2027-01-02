@@ -129,7 +129,8 @@ class Chooser:
         backbone = self.model.backbone
         encoded = backbone.encode(segments(record, table.CARDS, images, None, self.with_results,
                                            backbone.object_patches, backbone.pointing,
-                                           getattr(backbone, "short_text", False)))
+                                           getattr(backbone, "short_text", False),
+        wide=getattr(backbone, "wide_patches", False)))
         layout = layout_from_tags(encoded.tags)
         with torch.inference_mode(), autocast(self.device):
             prediction = self.model(padded(backbone.collate([encoded]), backbone.pad_token_id),
@@ -170,12 +171,14 @@ class Chooser:
 
         scene = images.get("scene")
         sizes: dict[str, int] = {}
+        depths: dict[str, float] = {}
         array = np.asarray(scene) if scene is not None else None
         tick = time.perf_counter()
         if view.get("marks") is not None:  # a detector's marks came with the view
             bars = sorted(view["marks"], key=lambda b: (round(b["v"], 2), b["u"]))[:len(MARKS)]
             found = {m: (b["u"], b["v"]) for m, b in zip(MARKS, bars, strict=False)}
             sizes.update({m: b["length_px"] for m, b in zip(MARKS, bars, strict=False)})
+            depths = {m: b["out_m"] for m, b in zip(MARKS, bars, strict=False) if "out_m" in b}
         else:
             found = marks(array, sizes) if array is not None else {}
         self.last_marks = len(found)
@@ -187,11 +190,13 @@ class Chooser:
             self.saved = getattr(self, "saved", 0) + 1
             os.makedirs(save, exist_ok=True)
             images["scene"].save(os.path.join(save, f"view-{self.saved:02d}.png"))
-        record = decision_record(view, found, sizes=sizes if self.with_sizes else None)
+        record = decision_record(view, found, sizes=sizes if self.with_sizes else None,
+                                 depths=depths or None)
         backbone = self.model.backbone
         encoded = backbone.encode(segments(record, CARDS, images, None, self.with_results,
                                            backbone.object_patches, backbone.pointing,
-        getattr(backbone, "short_text", False)))
+        getattr(backbone, "short_text", False),
+        wide=getattr(backbone, "wide_patches", False)))
         layout = layout_from_tags(encoded.tags)
         with torch.inference_mode(), autocast(self.device):
             prediction = self.model(padded(backbone.collate([encoded]), backbone.pad_token_id),

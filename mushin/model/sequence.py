@@ -126,6 +126,11 @@ def photo_segments(goal: str, image: Any) -> list[Segment]:
             Segment("image", image, ("scene",), view="scene")]
 
 
+#: Neighbouring picture cells added around each object's own cell by ``wide`` patches (a
+#: close-up that also shows what the object sits in, e.g. a handle's drawer).
+WIDE = ((-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1))
+
+
 def _patch(record: Mapping[str, Any], images: Mapping[str, Any] | None, name: str
            ) -> Segment | None:
     """What the scene camera shows where the observation says the object is."""
@@ -138,8 +143,10 @@ def _patch(record: Mapping[str, Any], images: Mapping[str, Any] | None, name: st
     return Segment("patch", (view, float(spot[0]), float(spot[1])))
 
 
-def _observation(record: Mapping[str, Any], images: Mapping[str, Any] | None) -> list[Segment]:
-    """The observation text, with each listed object's patch right after its name."""
+def _observation(record: Mapping[str, Any], images: Mapping[str, Any] | None,
+                 wide: bool = False) -> list[Segment]:
+    """The observation text, with each listed object's patch right after its name (and, when
+    ``wide``, the cells around it after that)."""
     text = _compact(record["observation"])
     seen = record["observation"].get("objects")
     out, done = [], 0
@@ -151,6 +158,9 @@ def _observation(record: Mapping[str, Any], images: Mapping[str, Any] | None) ->
         key = f"{json.dumps(name)}: "
         at = text.index(key, at) + len(key)
         out += [Segment("text", text[done:at]), patch]
+        if wide:
+            view, u, v = patch.value
+            out += [Segment("patch", (view, u, v, dx, dy)) for dx, dy in WIDE]
         done = at
     return [*out, Segment("text", text[done:])]
 
@@ -180,6 +190,7 @@ def segments(
     patches: bool = False,
     pointing: bool = False,
     short: bool = False,
+    wide: bool = False,
 ) -> list[Segment]:
     """The record as segments; ``images`` maps camera names (``scene``, ``wrist``, ``head``,
     ...) to loaded frames; an object's patch comes from the camera its entry names.
@@ -202,7 +213,7 @@ def segments(
     past = f"\nRecent steps:\n{_history_text(record['history'], with_results)}\n"
     if patches or pointing:
         out = [Segment("text", intro, ("goal",)), Segment("text", "\nObservation: "),
-               *_observation(record, images), Segment("text", past)]
+               *_observation(record, images, wide), Segment("text", past)]
     else:  # one piece, so the tokens are those v0.1 was trained on
         out = [Segment(
             "text", f"{intro}\nObservation: {_compact(record['observation'])}{past}")]

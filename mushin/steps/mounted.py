@@ -36,7 +36,16 @@ KNOWN_COLOURS = ("blue", "red", "yellow", "grey")
 #: as moved, on a mounted camera.
 MOVED_SHIFT = 0.025
 #: The last picture and what the finder saw in it (this process).
-LAST: dict[str, Any] = {"image": None, "bars": []}
+LAST: dict[str, Any] = {"image": None, "bars": [], "depth": {}}
+#: Error of the stereo camera's depth (m).
+DEPTH_ERROR_M = 0.008
+
+
+def depth_of(bar: Any) -> float | None:
+    """The measured depth of a bar from the last picture (``MUSHIN_DEPTH`` runs only)."""
+    if not os.environ.get("MUSHIN_DEPTH"):
+        return None
+    return LAST["depth"].get((bar.u, bar.v))
 
 
 def _bars(world: Any, camera: Any, rng: random.Random) -> list[Any]:
@@ -45,6 +54,8 @@ def _bars(world: Any, camera: Any, rng: random.Random) -> list[Any]:
     from uzumaki_skills.mushin_eval.finder import Bar
 
     out = []
+    depths: dict[tuple[float, float], float] = {}
+    LAST["depth"] = depths
     eye = camera.frame()[0]
     for drawer in world.case.drawers:
         point = world.handle_pos(drawer)
@@ -60,17 +71,25 @@ def _bars(world: Any, camera: Any, rng: random.Random) -> list[Any]:
         length = 320 * math.dist(a, b) if a is not None and b is not None else 10.0
         # The detector's colour classes are the trained ones; a new colour reads as unknown.
         colour = drawer.color if drawer.color in KNOWN_COLOURS else "unknown"
-        out.append(Bar(colour=colour, u=round(at[0] + rng.gauss(0, JITTER), 4),
-                       v=round(at[1] + rng.gauss(0, JITTER), 4), length_px=float(length),
-                       height_px=3.0, pixels=int(length * 3)))
+        bar = Bar(colour=colour, u=round(at[0] + rng.gauss(0, JITTER), 4),
+                  v=round(at[1] + rng.gauss(0, JITTER), 4), length_px=float(length),
+                  height_px=3.0, pixels=int(length * 3))
+        out.append(bar)
+        # The stereo camera's depth: how far the handle stands out from its chest's front,
+        # measured (about 8 mm of error), i.e. how far its drawer is open.
+        adr = world._drawer_qpos.get(drawer.name)
+        opening = float(world.data.qpos[adr]) if adr is not None else 0.0
+        depths[(bar.u, bar.v)] = round(max(0.0, opening + rng.gauss(0, DEPTH_ERROR_M)), 2)
     # A real detector also marks things that aren't handles now and then (a table edge, the
     # robot's own joint): ``MUSHIN_FALSE_MARKS`` is the chance of one such mark per picture
     # (training data only; Mushin must check each mark against the request).
     if rng.random() < float(os.environ.get("MUSHIN_FALSE_MARKS", "0")):
         length = rng.uniform(8.0, 40.0)
-        out.append(Bar(colour=rng.choice(("grey", "grey", "unknown")),
-                       u=round(rng.uniform(0.08, 0.92), 4), v=round(rng.uniform(0.1, 0.9), 4),
-                       length_px=length, height_px=3.0, pixels=int(length * 3)))
+        bar = Bar(colour=rng.choice(("grey", "grey", "unknown")),
+                  u=round(rng.uniform(0.08, 0.92), 4), v=round(rng.uniform(0.1, 0.9), 4),
+                  length_px=length, height_px=3.0, pixels=int(length * 3))
+        out.append(bar)
+        depths[(bar.u, bar.v)] = round(rng.uniform(0.0, 0.03), 2)
     from uzumaki_skills.mushin_eval.finder import label
 
     return label(out)
@@ -197,7 +216,8 @@ def patch() -> None:
 
     def build_view(*args: Any, **kwargs: Any) -> dict[str, Any]:
         out = build(*args, **kwargs)
-        out["marks"] = [{"u": b.u, "v": b.v, "length_px": round(b.length_px)}
+        out["marks"] = [{"u": b.u, "v": b.v, "length_px": round(b.length_px),
+                         **({"out_m": depth_of(b)} if depth_of(b) is not None else {})}
                         for b in LAST["bars"]]
         return out
 
