@@ -21,7 +21,7 @@ from typing import Any
 
 import numpy as np
 
-from mushin.table.scene import MAT_RADIUS_M, TableScene
+from mushin.table.scene import TableScene
 
 MARKS = tuple(f"b{k}" for k in range(1, 7))
 ASPECT = 320 / 240
@@ -75,7 +75,7 @@ def _customize(scene: TableScene, before: Any) -> Any:
         for k, it in enumerate(scene.items):
             if it.kind == "mat":
                 _geom(spec.worldbody, f"mat_{k}", kinds.mjGEOM_CYLINDER,
-                      [MAT_RADIUS_M, 0.0008, 0], [it.xy[0], it.xy[1], 0.0009], [*it.rgb, 1.0],
+                      [it.width_m / 2, 0.0008, 0], [it.xy[0], it.xy[1], 0.0009], [*it.rgb, 1.0],
                       contact=False)
             elif it.kind == "button" and k != scene.target:
                 base = spec.worldbody.add_body()
@@ -147,10 +147,28 @@ def make_world(scene: TableScene, asset_dir: Path | None = None) -> Any:
     world = cls(case, FixtureClock(), model, None, rig)
     world.table = scene
     world.handlers()["observe"]({})
+    if scene.goal == "stack" and scene.family == "already" and scene.target is not None \
+            and scene.dest is not None:
+        _stack_on(world, scene.target, scene.dest)
     if not press:
         # No real button in this scene: uzumaki's press then refuses.
         world.case = dataclasses.replace(world.case, button_xy_m=None)
     return world
+
+
+def _stack_on(world: Any, index: int, dest: int) -> None:
+    """Start with item ``index`` already resting on item ``dest`` (a finished stack)."""
+    import mujoco
+
+    it, d = world.table.items[index], world.table.items[dest]
+    joint = world.model.body(body_name(world.table, index)).jntadr[0]
+    at, dof = world.model.jnt_qposadr[joint], world.model.jnt_dofadr[joint]
+    world.data.qpos[at: at + 3] = [d.xy[0], d.xy[1], d.height_m + it.height_m / 2 + 0.002]
+    world.data.qpos[at + 3: at + 7] = [1.0, 0.0, 0.0, 0.0]
+    world.data.qvel[dof: dof + 6] = 0.0
+    mujoco.mj_forward(world.model, world.data)
+    for _ in range(300):  # let it settle
+        mujoco.mj_step(world.model, world.data)
 
 
 def aim(world: Any, index: int) -> None:
@@ -712,6 +730,6 @@ def placed_on(world: Any, index: int, dest: int) -> bool:
     it, d = world.table.items[index], world.table.items[dest]
     dx, dy, dz = pose(world, dest)
     if d.kind == "mat":
-        return math.dist((x, y), (dx, dy)) <= MAT_RADIUS_M and abs(z - it.height_m / 2) < 0.01
+        return math.dist((x, y), (dx, dy)) <= d.width_m / 2 and abs(z - it.height_m / 2) < 0.01
     on_top = dz + d.height_m / 2 + it.height_m / 2
     return math.dist((x, y), (dx, dy)) <= max(d.width_m / 2, 0.02) and abs(z - on_top) < 0.012

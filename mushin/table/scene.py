@@ -40,7 +40,6 @@ GRIP_MAX_M = {"panda": 0.085, "g1": 0.07, "spot": 0.05}
 TROUBLES = ("hand", "slip", "moved", "twins", "several")
 #: Families that make no sense for a goal (a button is not picked, slid or moved).
 SKIP = {"press": ("heavy", "slip", "already", "moved", "too-wide", "borderline"),
-        "stack": ("already",),
         "slide": ("heavy", "slip", "too-wide", "borderline")}
 
 
@@ -70,6 +69,8 @@ HSV = {
     "purple": ((0.75, 0.81), (0.55, 0.95), (0.45, 0.85)),
 }
 MAT_RADIUS_M = 0.045
+#: Mats come in many sizes (radius), so the width Mushin reads is not a fixed 9 cm.
+MAT_RADII_M = (0.03, 0.075)
 BUTTON_GAP_M = 0.1
 ROBOTS = ("panda", "g1", "spot")
 #: Seconds the hand stays (as uzumaki_skills' hand trouble), in ms.
@@ -345,7 +346,8 @@ def sample(seed: str, robot: str, goal: str, family: str, split: str = "train",
     if goal in ("put", "slide"):
         mats = 1 + (rng.random() < 0.6)
         mat_colours = rng.sample([c for c in TRAIN_COLOURS if c != target_item.colour], mats)
-        mat_items = [Item("mat", c, shade(c, rng), "mat", 2 * MAT_RADIUS_M, 0.0015, (0, 0))
+        mat_items = [Item("mat", c, shade(c, rng), "mat",
+                          round(2 * rng.uniform(*MAT_RADII_M), 4), 0.0015, (0, 0))
                      for c in mat_colours]
         dest_item = mat_items[0]
         others += mat_items[1:]
@@ -365,7 +367,7 @@ def sample(seed: str, robot: str, goal: str, family: str, split: str = "train",
     radius = {"spot": 0.06, "g1": 0.065}.get(robot, 0.05)
     far = "far" in troubles
     for k, it in enumerate(order):
-        r = MAT_RADIUS_M if it.kind == "mat" else max(it.width_m / 2 + 0.02, 0.04)
+        r = it.width_m / 2 if it.kind == "mat" else max(it.width_m / 2 + 0.02, 0.04)
         if it.kind == "button":
             r = BUTTON_GAP_M / 2
         xy = _far_point(rng, robot, taken) if (far and k == 0) else \
