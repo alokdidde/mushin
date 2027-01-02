@@ -192,6 +192,10 @@ class Chooser:
             images["scene"].save(os.path.join(save, f"view-{self.saved:02d}.png"))
         record = decision_record(view, found, sizes=sizes if self.with_sizes else None,
                                  depths=depths or None)
+        dump = os.environ.get("MUSHIN_DUMP_RECORDS")
+        if dump:
+            with open(dump, "a") as fh:
+                fh.write(json.dumps({"record": record, "images": sorted(images)}) + "\n")
         backbone = self.model.backbone
         encoded = backbone.encode(segments(record, CARDS, images, None, self.with_results,
                                            backbone.object_patches, backbone.pointing,
@@ -205,7 +209,10 @@ class Chooser:
         ids = list(layout.option_ids)
         if ABSTAIN in ids:  # the suite has no "abstain": the best of the rest
             probs[ids.index(ABSTAIN)] = -1.0
-        if not found and prediction.point is None:
+        hand_at = record["observation"].get("hand_at")
+        regrab = (not found and hand_at is not None
+                  and os.environ.get("MUSHIN_REGRAB", "1") != "0")
+        if not found and prediction.point is None and not regrab:
             # Nothing to aim at (the finder saw no handle, e.g. a hand covers it): take the best
             # step that needs no mark (wait, let go, report) instead of giving up at once.
             for k, oid in enumerate(ids):
@@ -239,6 +246,11 @@ class Chooser:
         elif name in POINTED and prediction.point is not None:
             u, v = refine_point(prediction.point[:-1].float(), prediction.grid)
             args["point_u"], args["point_v"] = round(u, 4), round(v, 4)
+        if name in POINTED and "point_u" not in args and regrab:
+            # No mark, but the hand was just on the handle (it slipped off, or its own arm now
+            # hides it): aim where the hand was, as the robot itself knows. Training labels
+            # re-grab here (the teacher aims at the handle the finder missed).
+            args["point_u"], args["point_v"] = (round(float(x), 4) for x in hand_at)
         if name in POINTED and "point_u" not in args:  # nothing marked: say so honestly
             return {"report": "no_match", "p_success": 0.0}
         if name == "wait":
